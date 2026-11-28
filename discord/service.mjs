@@ -107,6 +107,7 @@ function run(cmd, args, timeoutMs) {
 
 // ---------------------------------------------------------------- discord
 let client = null;
+const seenIds = new Set(); // Discord can deliver the same message twice after a reconnect
 let ready = false;
 let tag = '';
 
@@ -212,6 +213,7 @@ async function startDiscord() {
     });
     client.on(Events?.MessageCreate || 'messageCreate', m => {
         if (m.author?.bot || m.author?.id !== kaiUserId) return;
+        if (m.id) { if (seenIds.has(m.id)) return; seenIds.add(m.id); if (seenIds.size > 200) seenIds.delete(seenIds.values().next().value); }
         if (channelId ? !(m.channelId === channelId || !m.guildId) : !!m.guildId) return;
         const text = String(m.content || '').trim();
         if (!text) return;

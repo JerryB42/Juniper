@@ -40,6 +40,45 @@ t('tidyChat removes narration and caps length', () => {
     assert.ok(tidyChat('word '.repeat(100)).length <= 224);
 });
 
+t('reasoning about what to say never reaches chat', () => {
+    assert.equal(tidyChat("Hapry said hi, so I'll say hello back.", 'Junie_Lantern'), '');
+    assert.equal(tidyChat("Hapry said hi, so I'll say hello back. Hi Hapry! I'm safe inside the cottage till morning.", 'Junie_Lantern'),
+        "Hi Hapry! I'm safe inside the cottage till morning.");
+    assert.equal(tidyChat('Kai asked about the lighthouse so I should answer him. It is almost done!'), 'It is almost done!');
+    assert.equal(tidyChat("I should greet them. Hey Kai!"), 'Hey Kai!');
+    assert.equal(tidyChat('Let me reply to Hapry.'), '');
+    assert.equal(tidyChat("The player wants wood, so I'll answer."), '');
+    // real speech stays
+    for (const line of ["Hi Hapry! Lantern's lit.", "Kai said the lighthouse looks great!", "I'll come over now!",
+        "Sure, I'll help you build it.", "Hapry said I could use his chest, thanks!", "Let me show you my cottage!", "I'll tell you a secret."])
+        assert.equal(tidyChat(line), line, line);
+});
+
+await (async () => {
+    const { Builder } = await import('../src/juniper/addons/builder.js');
+    const bot = { interrupt_code: false };
+    const b = new Builder({ agent: { bot }, cfg: {}, skills: { log() { } } });
+    const slow = new Promise(r => setTimeout(() => r('design'), 5000));
+    setTimeout(() => { bot.interrupt_code = true; }, 100);
+    const t0 = Date.now();
+    const err = await b.interruptible(slow).then(() => null, e => e);
+    assert.ok(err?.stopped && Date.now() - t0 < 1000, 'a slow design step stops at once when he is asked to stop');
+    bot.interrupt_code = false;
+    assert.equal(await b.interruptible(Promise.resolve('ok')), 'ok');
+    passed++; console.log('ok - a slow build step (Claude designing) stops at once, so he is never killed for ignoring a stop');
+})();
+
+await (async () => {
+    const { claimDiscordReply } = await import('../src/juniper/addons/index.js');
+    let released = 0;
+    const state = { discordTurn: { replied: false, release: () => released++ } };
+    assert.equal(claimDiscordReply(state), true, 'his first answer to Kai goes out');
+    assert.equal(claimDiscordReply(state), false, 'a second answer to the same message is held back');
+    assert.equal(released, 1);
+    assert.equal(claimDiscordReply({}), true, 'outside a Discord turn, !messageKai works as usual');
+    passed++; console.log('ok - one Discord message gets one reply');
+})();
+
 t('danger: hurt, lava and close hostiles cut typing short', () => {
     const me = { position: { distanceTo: () => 0 }, velocity: { y: 0 } };
     const bot = { entity: me, health: 18, nearestEntity: () => null };
@@ -59,6 +98,10 @@ t('home zone protects natural ground near home, not his own blocks or far away',
     assert.equal(z.protects(at('dirt', 5, 63, 5)), true);
     assert.equal(z.protects(at('oak_log', 5, 64, 5)), false);   // trees are fine
     assert.equal(z.protects(at('dirt', 40, 63, 0)), false);     // far away
+    assert.equal(z.protects(at('stone', 4, 62, 4)), true);      // stone next to home, near the surface
+    assert.equal(z.protects(at('stone', 15, 62, 0)), false);    // stone a bit farther out may be mined
+    assert.equal(z.protects(at('stone', 2, 58, 2)), false);     // and deeper down
+    assert.equal(z.protects(at('dirt', 15, 63, 0)), true);      // dirt still protected out to 24
     z.placed.add('3,64,3');
     assert.equal(z.protects(at('cobblestone', 3, 64, 3)), false); // he placed it, may tidy it
     assert.equal(z.protects(at('dirt', 3, 64, 3)), false);

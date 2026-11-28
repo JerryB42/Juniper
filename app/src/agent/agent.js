@@ -314,6 +314,7 @@ export class Agent {
 
         if (!self_prompt && this.self_prompter.isActive()) // message is from user during self-prompting
             max_responses = 1; // force only respond to this message, then let self-prompting take over
+        let asked_for_words = false;
         for (let i=0; i<max_responses; i++) {
             if (checkInterrupt()) break;
             let history = this.history.getHistory();
@@ -339,6 +340,18 @@ export class Agent {
                 }
 
                 if (checkInterrupt()) break;
+
+                // Someone talked to him and he answered with only an action: he would
+                // go quiet (maybe for minutes while it runs). Ask once for words first.
+                const speech_cmd = ['!chat', '!messageKai', '!startConversation'].includes(command_name);
+                const said_words = res.substring(0, res.indexOf(command_name)).trim().length > 0;
+                if (!self_prompt && !from_other_bot && !speech_cmd && !said_words && !asked_for_words) {
+                    asked_for_words = true;
+                    console.log(`[juniper] answered ${source} with only ${command_name}, asking for words first`);
+                    this.history.add('system', `${source} is talking to you and waiting for your answer. Answer them out loud in your own voice first, then add a command only if you still need one.`);
+                    i--;
+                    continue;
+                }
                 this.self_prompter.handleUserPromptedCmd(self_prompt, isAction(command_name));
 
                 if (settings.show_command_syntax === "full") {
@@ -355,7 +368,9 @@ export class Agent {
                 else {
                     // no command at all
                     let pre_message = res.substring(0, res.indexOf(command_name)).trim();
-                    if (pre_message.trim().length > 0 && this.speaksTo(source, self_prompt))
+                    // Text before a speech command is him deciding what to say: never spoken.
+                    const speech = ['!chat', '!messageKai', '!startConversation', '!emote'].includes(command_name);
+                    if (pre_message.trim().length > 0 && !speech && this.speaksTo(source, self_prompt))
                         this.routeResponse(source, pre_message);
                     else if (pre_message.trim().length > 0)
                         console.log(`[thought] ${pre_message}`);
@@ -546,7 +561,7 @@ export class Agent {
 
     cleanKill(msg='Killing agent process...', code=1) {
         this.history.add('system', msg);
-        this.bot.chat(code > 1 ? 'Restarting.': 'Exiting.');
+        console.log(`[juniper] leaving the game (${code > 1 ? 'restart' : 'exit'}): ${msg}`);  // never said in chat
         this.history.save();
         process.exit(code);
     }

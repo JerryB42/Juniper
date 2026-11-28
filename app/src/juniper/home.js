@@ -17,6 +17,12 @@ const GROUND = new Set([
     'stone', 'granite', 'diorite', 'andesite', 'deepslate', 'tuff', 'calcite', 'sand', 'red_sand', 'gravel',
     'clay', 'sandstone', 'red_sandstone', 'terracotta', 'snow_block', 'moss_block',
 ]);
+// Stone is what he needs most, so it is only off limits right next to home and
+// near the surface; farther out or deeper down he may mine it (in the snowy
+// taiga all stone was within the full radius, and stone mining kept failing).
+const STONE = new Set(['stone', 'granite', 'diorite', 'andesite', 'deepslate', 'tuff', 'calcite']);
+const STONE_RADIUS = 12;
+const STONE_DEPTH = 3;
 const DEFAULT_RADIUS = 24;
 const PLACE_AVOID_WEIGHT = 100;
 
@@ -52,7 +58,19 @@ export class HomeZone {
         if (!block || !GROUND.has(block.name)) return false;
         if (this.isBuilding()) return false;
         if (this.placed.has(this.key(block.position))) return false;
-        return this.inside(block.position);
+        if (!this.inside(block.position)) return false;
+        if (STONE.has(block.name)) {
+            const h = this.home, p = block.position;
+            const dx = p.x - h.x, dz = p.z - h.z;
+            return dx * dx + dz * dz <= STONE_RADIUS * STONE_RADIUS && p.y >= h.y - STONE_DEPTH;
+        }
+        return true;
+    }
+
+    whereInstead(name) {
+        return STONE.has(name)
+            ? `Mine ${name} at least ${STONE_RADIUS + 1} blocks from home, or in a cave or deeper down.`
+            : `Get ${name} at least ${this.home.radius + 1} blocks from home.`;
     }
 }
 
@@ -95,7 +113,7 @@ export async function installHomeZone(agent, botDir) {
     const dig = bot.dig.bind(bot);
     bot.dig = async function (block, ...rest) {
         if (zone.protects(block)) {
-            throw new Error(`That ${block.name} is the ground around your home, so you leave it alone. Get ${block.name} at least ${zone.home.radius} blocks from home.`);
+            throw new Error(`That ${block.name} is the ground around your home, so you leave it alone. ${zone.whereInstead(block.name)}`);
         }
         return dig(block, ...rest);
     };

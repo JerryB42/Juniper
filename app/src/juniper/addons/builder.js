@@ -45,8 +45,19 @@ export class Builder {
 
     get bot() { return this.agent.bot; }
     log(msg) { this.skills.log(this.bot, msg); }
-    say(msg) { try { this.agent.openChat ? this.agent.openChat(msg) : this.bot.chat(msg); } catch { } }
+    say(msg) { console.log(`[thought] ${msg}`); } // progress stays private; he talks through his own replies
     checkStop() { if (this.bot.interrupt_code) throw new Stop(); }
+    // Waits for a slow step (a Claude call, a photo) but gives up at once when he
+    // is asked to stop, so a new command never waits on it. Mindcraft kills the
+    // whole program if an action ignores a stop for 10 seconds.
+    async interruptible(promise) {
+        let timer;
+        const stopped = new Promise((_, reject) => {
+            timer = setInterval(() => { if (this.bot.interrupt_code) reject(new Stop()); }, 200);
+        });
+        try { return await Promise.race([promise, stopped]); }
+        finally { clearInterval(timer); }
+    }
 
     // ------------------------------------------------------------------ list
     listText() {
@@ -94,12 +105,21 @@ export class Builder {
         if (!bp) {
             this.say('Let me plan it out first...');
             let result;
-            try {
-                result = await this.designer.design(request, {
+            // A design already under way for the same request (he was interrupted) is reused, not paid for twice.
+            if (!this.pendingDesign || this.pendingDesign.request !== request) {
+                const promise = this.designer.design(request, {
                     inventory: this.world.getInventoryCounts(bot),
                     lessons: (this.lessons?.list() || []).filter(l => /build|block|roof|wall|house|place/i.test(l)).slice(0, 6)
                 });
+                promise.catch(() => { });
+                this.pendingDesign = { request, promise };
+            }
+            try {
+                result = await this.interruptible(this.pendingDesign.promise);
+                this.pendingDesign = null;
             } catch (err) {
+                if (err.stopped) throw err;
+                this.pendingDesign = null;
                 return `You couldn't finish the plan for "${request}": ${err.message}. You can try again, maybe with a simpler idea.`;
             }
             this.checkStop();
@@ -714,10 +734,10 @@ export class Builder {
         try { await this.goto(new this.pf.goals.GoalNear(spot.x, origin.y, spot.z, 2), 20000); } catch (err) { if (err.stopped) throw err; }
         await this.bot.lookAt(center, true);
         await waitTicks(this.bot, 3);
-        const filename = await camera.capture();
+        const filename = await this.interruptible(camera.capture());
         const { readFileSync } = await import('node:fs');
         const buf = readFileSync(`${this.agent.vision_interpreter.fp}/${filename}.jpg`);
-        return await this.designer.judge(bp, buf);
+        return await this.interruptible(this.designer.judge(bp, buf));
     }
 
     // ------------------------------------------------------------------ crafting

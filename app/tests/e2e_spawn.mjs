@@ -24,6 +24,17 @@ const rnd = (base) => base + Math.floor(Math.random() * 1000);
 const mcPort = rnd(27000), apiPort = rnd(28000), mindPort = rnd(29000);
 const data = mkdtempSync(path.join(os.tmpdir(), 'juniper-e2e-'));
 const LINE = "Good morning! I'm awake.";
+// After Kai says hi, answer the way Haiku did on the real server: a reasoning
+// line first, then the real reply through !chat. Only the reply may reach chat.
+const LEAKY = `Kai said hi, so I'll say hello back. !chat("${LINE}")`;
+let kaiSpoke = false;
+// After Kai speaks: first answer with only an action (he went silent like this on
+// the real server), then, once asked for words, with the leaky reasoning + !chat.
+const reply = (body) => {
+    if (!kaiSpoke || String(body.system || '').includes('summar')) return LINE;
+    const all = JSON.stringify(body.messages || []);
+    return all.includes('waiting for your answer') ? LEAKY : '!savedPlaces';
+};
 
 let apiCalls = 0;
 const api = http.createServer((req, res) => {
@@ -36,7 +47,7 @@ const api = http.createServer((req, res) => {
         res.setHeader('content-type', 'application/json');
         res.end(JSON.stringify({
             id: 'msg_test', type: 'message', role: 'assistant', model: parsed.model,
-            content: [{ type: 'text', text: ok ? LINE : 'MISSING CACHE OR EFFORT' }],
+            content: [{ type: 'text', text: ok ? reply(parsed) : 'MISSING CACHE OR EFFORT' }],
             stop_reason: 'end_turn', stop_sequence: null,
             usage: { input_tokens: 1000, output_tokens: 20, cache_read_input_tokens: 4000, cache_creation_input_tokens: 0 },
         }));
@@ -71,6 +82,7 @@ server.on('playerJoin', client => {
         if (!saidHiAt) finish(2, 'FAIL: he spoke in chat on his own (thoughts must stay private)');
         if (Date.now() - saidHiAt < 1200) finish(2, 'FAIL: no typing delay');
         if (p.message.includes('MISSING')) finish(2, 'FAIL: request had no prompt caching or effort');
+        if (/so I'll|!chat/.test(p.message)) finish(2, `FAIL: his reasoning leaked into chat: "${p.message}"`);
         if (!p.message.includes("I'm awake")) return;
         setTimeout(() => {
             const spend = JSON.parse(readFileSync(path.join(data, 'spend.json'), 'utf8'));
@@ -92,6 +104,7 @@ server.on('playerJoin', client => {
     // Kai says hi 20 seconds in, as a plain chat line
     setTimeout(() => {
         saidHiAt = Date.now();
+        kaiSpoke = true;
         client.write('system_chat', { content: nbt.comp({ text: nbt.string('<Kai> hi Juniper, how are you?') }), isActionBar: false });
     }, 20_000);
 });

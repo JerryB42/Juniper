@@ -104,10 +104,29 @@ export class ChatBudget {
 const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9 ]/g, '').trim();
 
 // Strips the bot-ish bits a model sometimes adds: *narration*, "Juniper:" prefixes.
+// Sentences that are his reasoning about what to say, not something he says:
+// "Hapry said hi, so I'll say hello back." / "I should greet them." / "Let me reply."
+const REPORTED = /^(?:[A-Za-z0-9_]{3,16}|the player|a player|someone|they|he|she)\s+(?:just\s+)?(?:said|says|asked|asks|wants|wanted|greeted|greets|is asking|is greeting|told me|joined|waved|mentioned|replied)\b/i;
+const SO_I = /\b(?:so I(?:'ll| will| should| need to| can|'m going to)?|I'll|I will|I should|I need to|let me|I'm going to)\b/i;
+const META = /^(?:so\s+)?(?:I(?:'ll| will| should| need to|'m going to| want to)|let me|time to|better)\s+(?:just\s+)?(?:say|reply|respond|greet|answer|wave back|say hello|say hi)\b/i;
+const MENTIONS_SPEECH = /\b(?:say|reply|respond|greet|answer|hello back|hi back|wave back|chat)\b/i;
+export function isThoughtSentence(sentence) {
+    const t = String(sentence || '').trim();
+    if (!t) return false;
+    if (REPORTED.test(t) && SO_I.test(t)) return true;
+    if (META.test(t) && MENTIONS_SPEECH.test(t)) return true;
+    return false;
+}
+export function dropThoughts(text) {
+    const parts = String(text || '').match(/[^.!?]+[.!?]*\s*/g) || [];
+    return parts.filter(p => !isThoughtSentence(p)).join('').trim();
+}
+
 export function tidyChat(text, name) {
     let s = String(text || '').replace(/\s+/g, ' ').trim();
     s = s.replace(/\*[^*]{1,80}\*/g, '').trim();
     if (name) s = s.replace(new RegExp(`^(${name}|Juniper)\\s*:\\s*`, 'i'), '');
+    s = dropThoughts(s);
     if (s.length > 220) {
         const cut = s.slice(0, 220);
         const end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('! '), cut.lastIndexOf('? '));

@@ -150,8 +150,7 @@ export async function installJuniperAddons(root, overrides = {}) {
             if (/^\*.* used \w+\*$/.test(String(message || '').trim())) return; // "*Kai (Discord) used stop*"
             const text = cleanForDiscord(message);
             if (!text) return;
-            const turn = state.discordTurn;
-            if (turn) { turn.replied = true; turn.release(); }
+            if (!claimDiscordReply(state)) { console.log('[juniper] already answered this Discord message, not sending:', text); return; }
             if (state.bridge) await state.bridge.reply(text);
             return;
         }
@@ -169,6 +168,8 @@ export async function installJuniperAddons(root, overrides = {}) {
             },
             perform: async function (agent, message) {
                 if (!state.bridge) return 'Discord is not connected, so Kai did not get that.';
+                // While answering a Discord message, this IS the answer: one reply per message.
+                if (!claimDiscordReply(state)) return 'You already answered Kai on Discord, so that was not sent. Carry on.';
                 return await state.bridge.sendFromJuniper(message);
             }
         });
@@ -316,6 +317,17 @@ async function getBuilder(agent, state, cfg, root, getKey, overrides) {
         lessons: state.lessons, skills, world, Vec3, pf, makeItem, getRecipes
     });
     return state.builder;
+}
+
+// While Juniper answers one Discord message, only his first reply goes out
+// (words or !messageKai), so Kai never gets two answers to one message.
+export function claimDiscordReply(state) {
+    const turn = state.discordTurn;
+    if (!turn) return true;
+    if (turn.replied) return false;
+    turn.replied = true;
+    turn.release();
+    return true;
 }
 
 // One Discord message from Kai = one turn for Juniper. Mindcraft would
