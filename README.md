@@ -33,7 +33,9 @@ On Discord, Kai can use `/status /where /diary /screenshot /spend /lessons /paus
 
 ## Schematics
 
-Put `.schem` (WorldEdit) or `.litematic` (Litematica) files in `/srv/juniper/data/schematics/`. In game he can list them with `!schematics` and build one with `!buildSchematic("name")`, block for block, the same careful way as his own blueprints. Up to 64 x 64 x 64 and 6,000 blocks by default. The files are only read as data; nothing in them is ever run.
+Put `.schem` (WorldEdit), `.litematic` (Litematica) or `.nbt` (structure block) files in `/srv/juniper/data/schematics/`. In game he can list them with `!schematics` and build one with `!buildSchematic("name")`, block for block, the same careful way as his own blueprints. Up to 64 x 64 x 64 and 6,000 blocks by default. The files are only read as data; nothing in them is ever run.
+
+He can also fetch them himself: `!findSchematicsOnline("what")` searches planetminecraft.com and minecraft-schematics.com only, and `!downloadSchematic("address")` downloads one file from those sites over https (every redirect must stay on them), only `.schem`, `.litematic` or `.nbt`, at most 2 MB, 5 a day. Each file is read as block data straight away and thrown away if it isn't a build he can use. Turn it off with `"schematicDownloads": { "enabled": false }` in `data/config.json`.
 
 ## What he remembers
 

@@ -60,7 +60,7 @@ writeFileSync(path.join(data, 'keys.json'), JSON.stringify({ ANTHROPIC_API_KEY: 
 const local = (m) => ({ ...m, url: `http://127.0.0.1:${apiPort}` });
 const profile = JSON.parse(readFileSync(path.join(APP, 'profiles', 'juniper.json'), 'utf8'));
 writeFileSync(path.join(data, 'profile.local.json'), JSON.stringify({
-    model: local(profile.model), code_model: local(profile.code_model), vision_model: local(profile.vision_model),
+    model: local(profile.model), code_model: local(profile.code_model), vision_model: local(profile.vision_model), planning_model: local(profile.planning_model),
 }));
 writeFileSync(path.join(data, 'config.json'), JSON.stringify({ discord: { enabled: false }, bedtime: { enabled: false }, dreams: { enabled: false } }));
 writeFileSync(path.join(data, 'settings.json'), JSON.stringify({

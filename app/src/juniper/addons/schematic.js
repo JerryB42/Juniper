@@ -1,4 +1,5 @@
-// Schematic files (.schem from WorldEdit/Sponge, .litematic from Litematica)
+// Schematic files (.schem from WorldEdit/Sponge, .litematic from Litematica,
+// .nbt from structure blocks)
 // turned into Juniper's own blueprint format, so the builder can place them
 // block by block like any of his designs.
 //
@@ -19,7 +20,7 @@ function nbt() {
     return nbtLib;
 }
 
-export const EXTENSIONS = ['.schem', '.litematic'];
+export const EXTENSIONS = ['.schem', '.litematic', '.nbt'];
 export const DEFAULT_LIMITS = { maxSize: 64, maxHeight: 64, maxBlocks: 6000, maxFileBytes: 5_000_000, maxPalette: 600 };
 
 const AIRS = new Set(['air', 'cave_air', 'void_air']);
@@ -84,6 +85,27 @@ function parseSponge(root) {
     return { w, h, l, palette, at: (x, y, z) => palette[ids[x + z * w + y * w * l]] ?? null };
 }
 
+// Vanilla structure block files: {size:[x,y,z], palette:[{Name,Properties}], blocks:[{pos:[x,y,z], state}]}
+function parseStructure(root, limits) {
+    const size = root.size;
+    if (!Array.isArray(size) || size.length !== 3 || !size.every(n => Number.isInteger(n) && n > 0)) throw new Error('the structure file has no size');
+    const [w, h, l] = size;
+    if (w * h * l > limits.maxSize * limits.maxSize * limits.maxHeight * 4) throw new Error('the structure is far too big');
+    const pal = Array.isArray(root.palette) ? root.palette : Array.isArray(root.palettes) ? root.palettes[0] : null;
+    if (!Array.isArray(pal) || !Array.isArray(root.blocks)) throw new Error('the structure file has no blocks');
+    const palette = pal.map(e => stateText(e.Name, e.Properties));
+    const cells = new Map();
+    for (const b of root.blocks) {
+        const p = b.pos;
+        if (!Array.isArray(p) || p.length !== 3) continue;
+        const [x, y, z] = p;
+        if (x < 0 || y < 0 || z < 0 || x >= w || y >= h || z >= l) continue;
+        cells.set(x + z * w + y * w * l, b.state);
+    }
+    // blocks not listed are left as they are, like structure voids
+    return { w, h, l, palette, at: (x, y, z) => { const i = cells.get(x + z * w + y * w * l); return i == null ? 'structure_void' : (palette[i] ?? null); } };
+}
+
 function toBigInt(v) {
     if (typeof v === 'bigint') return v;
     if (Array.isArray(v)) return (BigInt(v[0]) << 32n) | (BigInt(v[1]) & 0xffffffffn); // [high, low]
@@ -138,12 +160,12 @@ export async function schematicToBlueprint(buffer, fileName, registry, limits = 
     if (!Buffer.isBuffer(buffer) || buffer.length === 0) throw new Error('the file is empty');
     if (buffer.length > lim.maxFileBytes) throw new Error(`the file is bigger than ${Math.round(lim.maxFileBytes / 1e6)} MB`);
     const ext = path.extname(fileName).toLowerCase();
-    if (!EXTENSIONS.includes(ext)) throw new Error('only .schem and .litematic files can be used');
+    if (!EXTENSIONS.includes(ext)) throw new Error('only .schem, .litematic and .nbt files can be used');
     let raw = buffer;
     if (raw[0] === 0x1f && raw[1] === 0x8b) raw = gunzipSync(raw, { maxOutputLength: 64_000_000 });
     const { parsed } = await nbt().parse(raw, 'big');
     const root = plain(parsed);
-    const grid = ext === '.litematic' ? parseLitematic(root, lim) : parseSponge(root);
+    const grid = ext === '.litematic' ? parseLitematic(root, lim) : ext === '.nbt' ? parseStructure(root, lim) : parseSponge(root);
 
     // Trim empty edges, then check the size.
     let x0 = grid.w, y0 = grid.h, z0 = grid.l, x1 = -1, y1 = -1, z1 = -1;
@@ -218,7 +240,7 @@ export function listSchematics(dir) {
 
 // Find a file by a loose name ("lighthouse" finds "Lighthouse_v2.schem").
 export function findSchematic(dir, text) {
-    const want = slugify(String(text || '').replace(/\.(schem|litematic)$/i, ''));
+    const want = slugify(String(text || '').replace(/\.(schem|litematic|nbt)$/i, ''));
     const all = listSchematics(dir);
     return all.find(s => slugify(path.basename(s.file, path.extname(s.file))) === want)
         || (want.length >= 3 ? all.find(s => slugify(s.file).includes(want)) : null) || null;

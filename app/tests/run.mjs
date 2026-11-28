@@ -15,6 +15,7 @@ const suites = [
     ['stay never lasts forever', ['tests/addons/stay_test.mjs']],
     ['trips and farming', ['tests/addons/trips_farm_units.mjs']],
     ['animals, pets, horses and fishing', ['tests/addons/animals_units.mjs']],
+    ['schematic downloads', ['tests/addons/download_units.mjs']],
     ['juniper report', ['tests/report_units.mjs']],
     ['planning brain and budget', ['tests/planning_units.mjs']],
     ['Discord service', ['../discord/test.mjs']],

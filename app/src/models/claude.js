@@ -43,7 +43,7 @@ export class Claude {
 
     // Spending rules:
     //   under the daily budget          -> everything runs
-    //   over budget, under 1.5x budget  -> only answers to a player who just spoke
+    //   over budget, under budget + $0.50 -> only answers to a player who just spoke
     //   over 1.5x budget                -> nothing until tomorrow (Tokyo time)
     allowed(messages) {
         const spent = spend.spentToday();

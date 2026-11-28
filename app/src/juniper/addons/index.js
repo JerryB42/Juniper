@@ -78,6 +78,7 @@ const DEFAULT_CONFIG = {
     },
     research: { ...RESEARCH_DEFAULTS },
     schematics: { enabled: true, folder: '', ...SCHEMATIC_LIMITS },
+    schematicDownloads: { enabled: true, maxPerDay: 5, maxSearchesPerDay: 4 },
     people: { ...PEOPLE_DEFAULTS },
     skills: { ...SKILL_DEFAULTS },
     map: { ...MAP_DEFAULTS },
@@ -296,6 +297,22 @@ export async function installJuniperAddons(root, overrides = {}) {
             const ok = schemCmds.map(c => commands.__juniperAddCommand(c));
             if (ok[1] && Array.isArray(actionsList)) actionsList.push(schemCmds[1]);
             state.schematicCommands = ok.every(Boolean);
+            if (cfg.schematicDownloads?.enabled !== false) {
+                let dl = null;
+                const getDownloader = async agent => {
+                    if (dl) return dl;
+                    const { SchematicDownloader } = await import('./schematic_download.js');
+                    dl = new SchematicDownloader({
+                        cfg: cfg.schematicDownloads, botDir: `./bots/${agent.name}`,
+                        dir: cfg.schematics.folder || path.dirname(dataPath('schematics', 'x')), registry: agent.bot.registry,
+                        client: overrides.researchClient || overrides.anthropicClient || trackedClient('schematic search'),
+                        ...(overrides.schematicFetch ? { fetchImpl: overrides.schematicFetch, sites: overrides.schematicSites, allowHttp: true } : {}),
+                    });
+                    return dl;
+                };
+                const { downloadCommands } = await import('./schematic_download.js');
+                for (const c of downloadCommands(getDownloader)) commands.__juniperAddCommand(c);
+            }
         }
         // Point his freehand coding toward the blueprint builder for buildings.
         // !stay: capped (10 min, or 30 when Kai asked), and he still saves himself from lava, drowning or a fall.
@@ -660,6 +677,9 @@ function buildPromptExtra(state, cfg) {
     }
     if (state.schematicCommands && state.schematicsAvailable) {
         parts.push('Kai can put schematic files (ready-made builds) on the server for you. !schematics lists them, and !buildSchematic("name") builds one block for block.');
+    }
+    if (state.schematicCommands && cfg.schematicDownloads?.enabled !== false) {
+        parts.push('When you want a big ready-made build, you can find one with !findSchematicsOnline("what") and fetch it with !downloadSchematic("address"), a few a day. Designing your own is still your favourite.');
     }
     // What he remembers about the person he is talking with right now.
     const heard = state.people?.lastHeard;

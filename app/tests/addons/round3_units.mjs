@@ -127,6 +127,28 @@ function litematicBuffer() {
     });
     return gzipSync(nbt.writeUncompressed({ type: 'compound', name: '', value: { Version: tag.int(6), Regions: tag.comp({ Hut: region }) } }, 'big'));
 }
+function structureBuffer() {
+    const W = 3, H = 2, L = 3;
+    const palList = [], blocks = [];
+    for (let y = 0; y < H; y++) for (let z = 0; z < L; z++) for (let x = 0; x < W; x++) {
+        const s = hutStates(x, y, z);
+        if (!palList.includes(s)) palList.push(s);
+        blocks.push(tag.comp({ pos: { type: 'list', value: { type: 'int', value: [x, y, z] } }, state: tag.int(palList.indexOf(s)) }));
+    }
+    const entry = s => {
+        const [name, props] = s.split('[');
+        const v = { Name: tag.str(name) };
+        if (props) v.Properties = tag.comp(Object.fromEntries(props.slice(0, -1).split(',').map(kv => { const [k, val] = kv.split('='); return [k, tag.str(val)]; })));
+        return v;
+    };
+    return gzipSync(nbt.writeUncompressed({ type: 'compound', name: '', value: {
+        DataVersion: tag.int(4440),
+        size: { type: 'list', value: { type: 'int', value: [W, H, L] } },
+        palette: { type: 'list', value: { type: 'compound', value: palList.map(entry) } },
+        blocks: { type: 'list', value: { type: 'compound', value: blocks.map(b => b.value) } },
+        entities: { type: 'list', value: { type: 'end', value: [] } },
+    } }, 'big'));
+}
 const expectHut = bp => {
     assert.equal(bp.layers.length, 2);
     assert.deepEqual(bp.layers[0].map(r => r.length), [3, 3, 3]);
@@ -153,8 +175,13 @@ await t('schematic: .litematic (tightly packed, negative size) becomes the same 
     expectHut(blueprint);
 });
 
+await t('schematic: structure block .nbt becomes the same blueprint', async () => {
+    const { blueprint } = await schematicToBlueprint(structureBuffer(), 'hut.nbt', mcData);
+    expectHut(blueprint);
+});
+
 await t('schematic: refuses other files, huge files and oversized builds', async () => {
-    await assert.rejects(schematicToBlueprint(spongeBuffer(2), 'hut.nbt', mcData), /only .schem and .litematic/);
+    await assert.rejects(schematicToBlueprint(spongeBuffer(2), 'hut.txt', mcData), /only .schem, .litematic and .nbt/);
     await assert.rejects(schematicToBlueprint(Buffer.alloc(10), 'hut.schem', mcData, { maxFileBytes: 5 }), /bigger than/);
     await assert.rejects(schematicToBlueprint(spongeBuffer(2), 'hut.schem', mcData, { maxSize: 2 }), /bigger than 2 x 2/);
     await assert.rejects(schematicToBlueprint(spongeBuffer(2), 'hut.schem', mcData, { maxBlocks: 5 }), /more than 5/);
