@@ -447,6 +447,7 @@ async function startAddons(agent, state, cfg, root, getKey, addedCommand, overri
                 // not while someone is talking to him
                 quiet: () => !state.people?.lastHeard || Date.now() - state.people.lastHeard.at > 30_000,
                 pickup: bot => skillsLib.pickupNearbyItems?.(bot),
+                sweepCenter: () => agent.juniperHome?.home || null,
             });
         }
         if (cfg.ladder.enabled) {

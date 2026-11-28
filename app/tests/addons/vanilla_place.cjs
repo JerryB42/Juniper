@@ -3,7 +3,7 @@
 // the blueprint builder orients: stairs, slabs, logs, doors, trapdoors, torches,
 // lanterns, ladders, chests/furnaces. It follows the decompiled 1.21 logic as
 // closely as practical, but it is our model of the rules, not the real server.
-const Vec3 = require('/home/user/work/squid/node_modules/vec3').Vec3
+const Vec3 = require('vec3').Vec3
 const DIRS = [new Vec3(0, -1, 0), new Vec3(0, 1, 0), new Vec3(0, 0, -1), new Vec3(0, 0, 1), new Vec3(-1, 0, 0), new Vec3(1, 0, 0)]
 const NAMES = ['down', 'up', 'north', 'south', 'west', 'east']
 const OPP = { down: 'up', up: 'down', north: 'south', south: 'north', west: 'east', east: 'west' }
