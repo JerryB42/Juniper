@@ -80,6 +80,9 @@ export class PracticeWorld {
         for (let i = 0; i < 30 && countOf(this.bot, item) < before + count; i++) await wait(100);
     }
     async clear() {
+        // the plugin only clears inside the practice world, and start() has
+        // already emptied his pockets, so nothing to do before the first patch
+        if (!this.origin) return;
         await this.step('clear');
         for (let i = 0; i < 30 && this.bot.inventory.items().length; i++) await wait(100);
     }

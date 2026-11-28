@@ -40,7 +40,10 @@ function fakeWorld({ failOn = null, silentOn = null } = {}) {
         if (msg.op === silentOn) return;
         setTimeout(() => {
             const reply = { type: 'practice', id: msg.id, op: msg.op, ok: true };
+            const inside = ['give', 'clear', 'fill', 'spawn', 'tp', 'xp'];
             if (msg.op === failOn) { reply.ok = false; reply.error = 'nope'; }
+            // like the real plugin: these only work once he is in the practice world
+            else if (inside.includes(msg.op) && bot.game.dimension !== 'minecraft:juniper_practice') { reply.ok = false; reply.error = 'not in the practice world'; }
             else switch (msg.op) {
                 case 'start': practicing = true; bot.inventory.list = []; break;
                 case 'arena': Object.assign(reply, { x: 5000 + msg.n * 64, y: -60, z: 0 }); bot.entity.position = new Vec3(5000 + msg.n * 64 + 0.5, -60, 0.5); bot.game.dimension = 'minecraft:juniper_practice'; break;
@@ -69,9 +72,9 @@ await t('a run: pauses his plans, sends the steps, puts everything back, resumes
     const r = await runPractice(f.agent, { runs: 2, only: 'placeTorch' }, { link: f.link, skills: f.skills });
     assert.equal(r.error, null);
     assert.equal(r.pass, 2); assert.equal(r.runs, 2);
-    assert.deepEqual(f.sent.map(m => m.op), ['start', 'clear', 'arena', 'give', 'clear', 'arena', 'give', 'end']);
+    assert.deepEqual(f.sent.map(m => m.op), ['start', 'arena', 'give', 'clear', 'arena', 'give', 'end']);
     assert.deepEqual(f.sent.filter(m => m.op === 'arena').map(m => m.n), [0, 1], 'a fresh patch each time');
-    assert.deepEqual(f.sent.find(m => m.op === 'give'), { id: 4, op: 'give', item: 'torch', count: 4 });
+    assert.deepEqual(f.sent.find(m => m.op === 'give'), { id: 3, op: 'give', item: 'torch', count: 4 });
     assert.ok(f.sent.every((m, i) => m.id === i + 1), 'numbered steps');
     assert.equal(f.isPracticing(), false);
     assert.deepEqual(f.bot.inventory.list, [{ name: 'diamond', count: 3 }], 'his things are back');
