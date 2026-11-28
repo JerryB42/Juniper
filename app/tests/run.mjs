@@ -1,0 +1,23 @@
+// Runs Juniper's self-tests. Run: npm test   (add --e2e for the full fake-server test)
+import { spawnSync } from 'node:child_process';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const addons = path.join(app, 'src/juniper/addons');
+const suites = [
+    ['Juniper units', ['tests/units.mjs']],
+    ['add-on units', ['tests/addons/units.mjs', addons]],
+    ['blueprint units', ['tests/addons/blueprint_units.mjs', addons]],
+    ['Discord service', ['../discord/test.mjs']],
+];
+if (process.argv.includes('--e2e')) suites.push(['join a fake server and chat', ['tests/e2e_spawn.mjs']]);
+
+let failed = 0;
+for (const [name, args] of suites) {
+    console.log(`\n=== ${name}`);
+    const r = spawnSync(process.execPath, args, { cwd: app, stdio: 'inherit', timeout: 10 * 60_000 });
+    if (r.status !== 0) { failed++; console.log(`!!! ${name} FAILED`); }
+}
+console.log(failed ? `\n${failed} suite(s) failed` : '\nAll suites passed');
+process.exit(failed ? 1 : 0);

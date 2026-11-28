@@ -1,0 +1,366 @@
+// Wires Juniper's add-ons into Mindcraft's running agent.
+// All touch points are listed here, so if a future Mindcraft update renames
+// something, this is the one file to check:
+//   Agent.prototype.startEvents    -> start the add-ons once the bot has spawned
+//   Agent.prototype.routeResponse  -> send replies to Discord messages back to Discord
+//   History.prototype.add          -> copy each turn into today's day log
+//   Prompter.prototype.replaceStrings -> add learned lessons and Discord notes to his prompt
+//   commands/index.js (via hooks.js) -> add the !messageKai, !buildBlueprint and !blueprints commands
+//   mineflayer.createBot           -> knockback fix, movement guard, chat checksum fix
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { readFileSync, existsSync } from 'node:fs';
+import { pathToFileURL, fileURLToPath } from 'node:url';
+import { DayLog, Dreamer, Lessons } from './dreams.js';
+import { Sleeper } from './sleep.js';
+import { DISCORD_SOURCE, cleanForDiscord } from './discord_text.js';
+import { installMovementGuard, installVelocityFix } from './movement_guard.js';
+import { installChatChecksumFix } from './chat_guard.js';
+import { BlueprintStore } from './blueprint_store.js';
+import { dataPath } from '../paths.js';
+import { trackedClient } from '../tracked_client.js';
+import { ChatBudget, humanCommands, installSocialCues, startLookingAround } from '../human.js';
+import { installHomeZone, homeCommands } from '../home.js';
+import { applySmoothMotion } from '../smooth.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+
+const DEFAULT_CONFIG = {
+    dreams: {
+        enabled: true,
+        model: 'claude-sonnet-5-5',
+        minMinutesBetweenDreams: 60,
+        timezone: 'Asia/Tokyo',
+        maxLessons: 12,
+        personality: 'very creative but nervous and a little scared of the dark though hes brave and tries his best. He loves building new things and is proud of what he makes.'
+    },
+    bedtime: {
+        enabled: true,
+        startAtTick: 12000
+    },
+    discord: {
+        enabled: true,
+        kaiUserId: '',
+        channelId: '',
+        repeatWindowMinutes: 30
+    },
+    blueprints: {
+        enabled: true,
+        model: 'claude-sonnet-5-5',
+        effort: 'medium',
+        maxSize: 16,
+        maxHeight: 16,
+        maxBlocks: 700,
+        startWhenMissingAtMost: 0.15,
+        siteSearchRadius: 20,
+        lookWhenDone: true,
+        maxMinutes: 45,
+        reach: 4.4,
+        placeDelayMs: 120
+    }
+};
+
+export function loadConfig(file = dataPath('config.json')) {
+    let user = {};
+    if (existsSync(file)) {
+        try { user = JSON.parse(readFileSync(file, 'utf8')); }
+        catch (err) { console.error('[juniper] config.json is not valid JSON, using defaults:', err.message); }
+    }
+    const cfg = {};
+    for (const key of Object.keys(DEFAULT_CONFIG))
+        cfg[key] = { ...DEFAULT_CONFIG[key], ...(user[key] || {}) };
+    if (!cfg.blueprints.personality) cfg.blueprints.personality = cfg.dreams.personality;
+    return cfg;
+}
+
+const imp = (root, rel) => import(pathToFileURL(path.join(root, rel)).href);
+
+export async function installJuniperAddons(root, overrides = {}) {
+    const cfg = overrides.config || loadConfig();
+
+    // 0. Before Mindcraft loads mineflayer: fix knockback and guard movement
+    //    packets on every bot it creates, so a hit can't get him kicked.
+    try {
+        const mineflayer = createRequire(path.join(root, 'package.json'))('mineflayer');
+        const origCreateBot = mineflayer.createBot;
+        if (typeof origCreateBot === 'function' && !origCreateBot.__juniper) {
+            mineflayer.createBot = function (...args) {
+                const bot = origCreateBot.apply(this, args);
+                try { installVelocityFix(bot); installMovementGuard(bot); installChatChecksumFix(bot); }
+                catch (err) { console.warn('[juniper] movement guard error:', err.message); }
+                return bot;
+            };
+            mineflayer.createBot.__juniper = true;
+        }
+    } catch (err) { console.warn('[juniper] could not find mineflayer for the movement guard:', err.message); }
+
+    const { Agent } = await imp(root, 'src/agent/agent.js');
+    const { History } = await imp(root, 'src/agent/history.js');
+    const { Prompter } = await imp(root, 'src/models/prompter.js');
+    const commands = await imp(root, 'src/agent/commands/index.js');
+    const { getKey } = await imp(root, 'src/utils/keys.js');
+
+    const state = { agent: null, bridge: null, dayLog: null, lessons: null, builder: null };
+
+    // 1. Day log: remember everything that happens, for tonight's dream.
+    const origAdd = History.prototype.add;
+    History.prototype.add = async function (name, content) {
+        try {
+            if (!state.dayLog) state.dayLog = new DayLog(`./bots/${this.name}`);
+            state.dayLog.record(name, content, this.name);
+        } catch (err) { console.warn('[juniper] day log error:', err.message); }
+        // Answering Kai on Discord with only an action and no words: tell him
+        // right away instead of after the action finishes.
+        const turn = state.discordTurn;
+        if (turn && !turn.replied && name === this.name && typeof content === 'string') {
+            const m = content.match(/!(\w+)/);
+            if (m && !content.slice(0, m.index).trim()) {
+                turn.replied = true;
+                turn.release();
+                state.bridge?.reply(`*${this.name} heard you and is busy (${m[1]})*`);
+            }
+        }
+        return origAdd.call(this, name, content);
+    };
+
+    // 2. Prompt: what he learned in his dreams, and how Discord works.
+    const origReplace = Prompter.prototype.replaceStrings;
+    Prompter.prototype.replaceStrings = async function (prompt, ...rest) {
+        const isConvo = prompt === this.profile.conversing;
+        let out = await origReplace.call(this, prompt, ...rest);
+        if (isConvo && typeof out === 'string') {
+            const extra = buildPromptExtra(state, cfg);
+            if (extra) {
+                const marker = 'Conversation Begin:';
+                const i = out.lastIndexOf(marker);
+                out = i >= 0 ? out.slice(0, i) + extra + '\n' + out.slice(i) : out + '\n' + extra;
+            }
+        }
+        return out;
+    };
+
+    // 3. Replies to a Discord message go back to Discord, not game chat.
+    //    Only Juniper's direct answer to Kai's message gets here: each Discord
+    //    message gets one turn (see handleKaiDM), so his later self-prompted
+    //    updates are routed as 'system' and stay in game.
+    const origRoute = Agent.prototype.routeResponse;
+    Agent.prototype.routeResponse = async function (to_player, message) {
+        if (to_player === DISCORD_SOURCE) {
+            if (this.shut_up) return;
+            if (/^\*.* used \w+\*$/.test(String(message || '').trim())) return; // "*Kai (Discord) used stop*"
+            const text = cleanForDiscord(message);
+            if (!text) return;
+            const turn = state.discordTurn;
+            if (turn) { turn.replied = true; turn.release(); }
+            if (state.bridge) await state.bridge.reply(text);
+            return;
+        }
+        return origRoute.call(this, to_player, message);
+    };
+
+    // 4. !messageKai
+    let addedCommand = false;
+    if (cfg.discord.enabled && typeof commands.__juniperAddCommand === 'function') {
+        addedCommand = commands.__juniperAddCommand({
+            name: '!messageKai',
+            description: 'Send Kai a message on Discord, even when he is not in Minecraft. Use it whenever something matters to you and you want Kai to know: you finished a build, a scary night, a dream, a question. Keep it short, in your own voice.',
+            params: {
+                'message': { type: 'string', description: 'What you want to tell Kai.' }
+            },
+            perform: async function (agent, message) {
+                if (!state.bridge) return 'Discord is not connected, so Kai did not get that.';
+                return await state.bridge.sendFromJuniper(message);
+            }
+        });
+    } else if (cfg.discord.enabled) {
+        console.warn('[juniper] could not add !messageKai (loader hook missing). Discord replies still work.');
+    }
+
+    // 5. !buildBlueprint and !blueprints: plan a build first, then build it from the plan.
+    state.blueprintCommands = false;
+    if (cfg.blueprints.enabled && typeof commands.__juniperAddCommand === 'function') {
+        let actionsList = null;
+        try { ({ actionsList } = await imp(root, 'src/agent/commands/actions.js')); } catch { }
+        const buildCmd = {
+            name: '!buildBlueprint',
+            description: 'Build something properly: first a careful plan (a blueprint), then you place it block by block from the plan, check it and fix mistakes. ' +
+                'Use this for every real build (a house, cottage, tower, lighthouse, shelter, bridge, farm hut...) instead of !newAction. ' +
+                'Describe what you want in your own words, or give the name of one of your saved blueprints to build it again or finish one that was interrupted. ' +
+                'It tells you what materials to gather if you are short. Takes a while; it stops if you are attacked and carries on when you ask again.',
+            params: {
+                'what': { type: 'string', description: 'What to build, like "a cozy oak cottage with a lantern by the door", or the name of a saved blueprint.' }
+            },
+            perform: async function (agent, what) {
+                const builder = await getBuilder(agent, state, cfg, root, getKey, overrides);
+                let report = null;
+                const res = await agent.actions.runAction('action:buildBlueprint', async () => {
+                    agent.juniperBuilding = true;
+                    try { report = await builder.build(what); }
+                    finally { agent.juniperBuilding = false; }
+                }, { timeout: cfg.blueprints.maxMinutes });
+                if (res.timedout) return 'Building took a long time, so you paused. Your progress is saved; use !buildBlueprint with the same name to carry on.';
+                if (res.interrupted) return;
+                if (report) return report;
+                return res.message || 'The build stopped. Your progress is saved.';
+            }
+        };
+        const listCmd = {
+            name: '!blueprints',
+            description: 'List the blueprints you have designed and saved, and which ones are built or half built.',
+            perform: async function (agent) {
+                const builder = await getBuilder(agent, state, cfg, root, getKey, overrides);
+                return builder.listText();
+            }
+        };
+        const a = commands.__juniperAddCommand(buildCmd);
+        const b = commands.__juniperAddCommand(listCmd);
+        if (a && Array.isArray(actionsList)) actionsList.push(buildCmd); // so Mindcraft treats it as an action
+        state.blueprintCommands = a && b;
+        // Point his freehand coding toward the blueprint builder for buildings.
+        const newAction = commands.getCommand?.('!newAction');
+        if (a && newAction && !/buildBlueprint/.test(newAction.description))
+            newAction.description += ' For buildings and structures, use !buildBlueprint instead.';
+    } else if (cfg.blueprints.enabled) {
+        console.warn('[juniper] could not add !buildBlueprint (loader hook missing).');
+    }
+
+    // 5b. Human touches (!chat, !emote) and his home (!setHome, !home)
+    if (typeof commands.__juniperAddCommand === 'function') {
+        for (const cmd of [...humanCommands(), ...homeCommands()]) commands.__juniperAddCommand(cmd);
+    }
+
+    // 6. Start everything once the bot has spawned.
+    const origStart = Agent.prototype.startEvents;
+    Agent.prototype.startEvents = function (...args) {
+        try { installVelocityFix(this.bot); installMovementGuard(this.bot); installChatChecksumFix(this.bot); } catch { } // no-op if already on
+        const result = origStart.apply(this, args);
+        if (!state.agent) {
+            state.agent = this;
+            startAddons(this, state, cfg, root, getKey, addedCommand, overrides).catch(err =>
+                console.error('[juniper] add-on start error:', err));
+        }
+        return result;
+    };
+
+    console.log('[juniper] add-ons installed');
+    return state;
+}
+
+async function startAddons(agent, state, cfg, root, getKey, addedCommand, overrides) {
+    const botDir = `./bots/${agent.name}`;
+    try {
+        applySmoothMotion(agent.bot);
+        agent.juniperChatBudget = new ChatBudget();
+        installSocialCues(agent);
+        startLookingAround(agent);
+        await installHomeZone(agent, botDir);
+    } catch (err) { console.warn('[juniper] human touches error:', err.message); }
+    state.lessons = new Lessons(botDir, cfg.dreams.maxLessons);
+    if (!state.dayLog) state.dayLog = new DayLog(botDir);
+
+    let dreamer = null;
+    if (cfg.dreams.enabled) {
+        dreamer = new Dreamer({
+            agent, cfg: cfg.dreams, dayLog: state.dayLog, lessons: state.lessons, botDir,
+            getKey, client: overrides.anthropicClient || trackedClient('dream')
+        });
+    }
+
+    if (cfg.bedtime.enabled) {
+        const skills = overrides.skills || await imp(root, 'src/agent/library/skills.js');
+        const world = overrides.world || await imp(root, 'src/agent/library/world.js');
+        state.sleeper = new Sleeper({ agent, cfg: cfg.bedtime, dreamer, skills, world, botDir,
+            canMessageKai: () => !!(state.bridge && state.bridge.ready) });
+        state.sleeper.start();
+    }
+
+    if (cfg.discord.enabled) {
+        // Discord runs as its own service (juniper-discord); Juniper talks to it
+        // over localhost. The bot token lives only with that service.
+        if (!/^\d{15,22}$/.test(String(cfg.discord.kaiUserId || ''))) {
+            console.warn('[juniper] discord.kaiUserId is missing in config.json, Discord is off.');
+        } else {
+            const { DiscordBridge } = await import('./discord_bridge.js');
+            const { DiscordHttpLink } = await import('../discord_http.js');
+            state.bridge = new DiscordBridge({ agent, cfg: cfg.discord, token: null,
+                workerFactory: overrides.discordWorkerFactory || (() => new DiscordHttpLink()),
+                onKaiMessage: (text, release) => handleKaiDM(agent, state, text, release) });
+            state.bridge.start();
+            state.discordCommand = addedCommand;
+        }
+    }
+}
+
+// The builder is made the first time he uses it (the bot and its block data exist by then).
+async function getBuilder(agent, state, cfg, root, getKey, overrides) {
+    if (state.builder && state.builder.agent === agent && state.builder.bot === agent.bot) return state.builder;
+    const req = createRequire(path.join(root, 'package.json'));
+    const [{ Builder }, { Designer }] = await Promise.all([import('./builder.js'), import('./designer.js')]);
+    const skills = overrides.skills || await imp(root, 'src/agent/library/skills.js');
+    const world = overrides.world || await imp(root, 'src/agent/library/world.js');
+    let getRecipes = null;
+    try { ({ getItemCraftingRecipes: getRecipes } = await imp(root, 'src/utils/mcdata.js')); } catch { }
+    const bot = agent.bot;
+    const pf = overrides.pathfinder || req('mineflayer-pathfinder');
+    const Vec3 = req('vec3').Vec3 || req('vec3');
+    let makeItem = null;
+    try {
+        const Item = req('prismarine-item')(bot.registry);
+        makeItem = (name, count) => new Item(bot.registry.itemsByName[name].id, count);
+    } catch { }
+    const botDir = `./bots/${agent.name}`;
+    if (!state.dayLog) state.dayLog = new DayLog(botDir);
+    const designer = new Designer({ cfg: cfg.blueprints, getKey, client: overrides.anthropicClient || trackedClient('blueprint'), registry: bot.registry });
+    state.builder = new Builder({
+        agent, cfg: cfg.blueprints, designer, store: new BlueprintStore(botDir), dayLog: state.dayLog,
+        lessons: state.lessons, skills, world, Vec3, pf, makeItem, getRecipes
+    });
+    return state.builder;
+}
+
+// One Discord message from Kai = one turn for Juniper. Mindcraft would
+// otherwise keep looping with Kai as the listener (max_commands -1), sending
+// every later update to Discord and blocking Kai's next message.
+async function handleKaiDM(agent, state, text, release) {
+    const turn = { replied: false, release };
+    state.discordTurn = turn;
+    try {
+        await agent.handleMessage(DISCORD_SOURCE, text, 1);
+    } finally {
+        if (state.discordTurn === turn) state.discordTurn = null;
+        if (!turn.replied && state.bridge) {
+            turn.replied = true;
+            await state.bridge.reply(busyLine(agent));
+        }
+        release();
+    }
+}
+
+// What Kai sees when Juniper answered with only an action and no words.
+function busyLine(agent) {
+    const turns = agent.history?.turns || [];
+    for (let i = turns.length - 1; i >= 0 && i >= turns.length - 4; i--) {
+        const t = turns[i];
+        if (t?.role !== 'assistant' || typeof t.content !== 'string') continue;
+        const m = t.content.match(/!(\w+)/);
+        if (m) return `*${agent.name} heard you and is busy (${m[1]})*`;
+    }
+    return `*${agent.name} heard you*`;
+}
+
+function buildPromptExtra(state, cfg) {
+    const parts = [];
+    const lessons = state.lessons ? state.lessons.list() : [];
+    if (lessons.length) {
+        parts.push('Things you have figured out (you sort these out in your sleep, so trust them):\n' +
+            lessons.map(l => '- ' + l).join('\n'));
+    }
+    if (state.bridge?.ready && state.discordCommand) {
+        parts.push(`Kai can also talk to you on Discord. Messages from "${DISCORD_SOURCE}" come from there, and your plain replies to them go back to him on Discord. When Kai writes to you there, always answer him in words first, even if you also use a command. Your other thoughts and updates stay in the game. To reach Kai yourself, use !messageKai("..."). Do it whenever you want, when something matters to you. Keep Discord messages short.`);
+    }
+    if (state.blueprintCommands) {
+        parts.push('Building: for any real build, use !buildBlueprint("what you want") instead of writing code with !newAction. It plans the build properly first, then places every block from the plan and fixes mistakes, so it comes out the way you imagined. You choose what to build. If it says you need materials, gather them and use the same name again. Use !blueprints to see your saved designs.');
+    }
+    // Strip '$' so nothing here is mistaken for a prompt placeholder.
+    return parts.join('\n\n').replaceAll('$', '');
+}

@@ -1,0 +1,32 @@
+{
+  "dreams": {
+    "enabled": true,
+    "model": "claude-sonnet-5-5",
+    "minMinutesBetweenDreams": 60,
+    "timezone": "Asia/Tokyo",
+    "maxLessons": 12,
+    "personality": "very creative but nervous and a little scared of the dark though hes brave and tries his best. He loves building new things and is proud of what he makes."
+  },
+  "bedtime": {
+    "enabled": true,
+    "startAtTick": 12000
+  },
+  "discord": {
+    "enabled": true,
+    "kaiUserId": "",
+    "channelId": "",
+    "repeatWindowMinutes": 30
+  },
+  "blueprints": {
+    "enabled": true,
+    "model": "claude-sonnet-5-5",
+    "effort": "medium",
+    "maxSize": 16,
+    "maxHeight": 16,
+    "maxBlocks": 700,
+    "startWhenMissingAtMost": 0.15,
+    "siteSearchRadius": 20,
+    "lookWhenDone": true,
+    "maxMinutes": 45
+  }
+}

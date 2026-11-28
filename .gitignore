@@ -1,0 +1,8 @@
+node_modules/
+data/
+keys.json
+*.log
+.env
+app/bots/*/
+!app/bots/execTemplate.js
+!app/bots/lintTemplate.js

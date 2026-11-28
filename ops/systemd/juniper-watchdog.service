@@ -1,0 +1,7 @@
+[Unit]
+Description=Check that Juniper is alive and in the world
+
+[Service]
+Type=oneshot
+Environment=JUNIPER_DATA=/srv/juniper/data
+ExecStart=/srv/juniper/current/ops/watchdog.sh

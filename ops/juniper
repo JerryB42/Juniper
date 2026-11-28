@@ -1,0 +1,271 @@
+#!/usr/bin/env bash
+# juniper: one command to look after Juniper on the server.
+#   juniper status          how he is doing
+#   juniper logs [-f]       his recent log (add "discord" for the Discord link's log)
+#   juniper update          install the newest version from GitHub (rolls back by itself if it breaks)
+#   juniper rollback        go back to the version before
+#   juniper restart|stop|start
+#   juniper pause|resume    stop / restart his own plans (he still talks)
+#   juniper spend           what Claude cost over the last week
+#   juniper doctor          check the setup
+#   juniper discord-setup   enter the Discord bot token and Kai's Discord user id
+set -euo pipefail
+
+BASE="${JUNIPER_BASE:-/srv/juniper}"
+REPO="$BASE/repo"
+DATA="$BASE/data"
+RELEASES="$BASE/releases"
+CURRENT="$BASE/current"
+PREVIOUS="$BASE/previous"
+UNIT_DIR="${JUNIPER_UNIT_DIR:-/etc/systemd/system}"
+BIN_DIR="${JUNIPER_BIN_DIR:-/usr/local/bin}"
+QUIET=0
+
+say() { [ "$QUIET" = 1 ] || echo "$@"; }
+die() { echo "juniper: $*" >&2; exit 1; }
+need_root() { [ "$(id -u)" = 0 ] || die "run this as root"; }
+js() { node -e "$1" "${@:2}"; }
+
+hb_line() {
+    js '
+    const fs = require("fs");
+    let h; try { h = JSON.parse(fs.readFileSync(process.argv[1], "utf8")) } catch { console.log("No heartbeat yet (he has not started)."); process.exit() }
+    const age = Math.round((Date.now() - Date.parse(h.time)) / 1000);
+    if (age > 90) { console.log(`Program not running (last heartbeat ${Math.round(age/60)} min ago).`); process.exit() }
+    if (!h.connected) { console.log("Running, but not in the world (connecting or reconnecting)."); process.exit() }
+    const p = h.position ? `${h.position.x} ${h.position.y} ${h.position.z}` : "?";
+    console.log(`In the world at ${p}, health ${Math.round(h.health ?? 0)}/20, food ${h.food ?? "?"}/20${h.paused ? ", PAUSED" : ""}.`);
+    if (h.action) console.log(`Doing: ${h.action.replace(/^action:/, "")}`);
+    if (h.goal) console.log(`Goal: ${String(h.goal).slice(0, 160)}`);
+    console.log(`Claude today: $${(h.spentTodayUsd ?? 0).toFixed(2)} of $${h.dailyBudgetUsd}`);
+    ' "$DATA/heartbeat.json"
+}
+
+version_of() { cat "$1/VERSION" 2>/dev/null || basename "$(readlink -f "$1")"; }
+
+cmd_status() {
+    echo "Juniper $(version_of "$CURRENT")"
+    echo "Program: $(systemctl is-active juniper 2>/dev/null || true)   Discord link: $(systemctl is-active juniper-discord 2>/dev/null || true)   Watchdog: $(systemctl is-active juniper-watchdog.timer 2>/dev/null || true)"
+    hb_line
+    awk '/MemAvailable/ {printf "Server memory free: %d MB\n", $2/1024}' /proc/meminfo
+}
+
+cmd_logs() {
+    local unit=juniper follow=()
+    for a in "$@"; do
+        case "$a" in -f|--follow) follow=(-f) ;; discord) unit=juniper-discord ;; esac
+    done
+    journalctl -u "$unit" -n 80 --no-pager "${follow[@]}" -o cat
+}
+
+# Builds a release folder from a git ref: copies the code, installs packages
+# (or reuses the current ones when nothing changed), and runs the self-tests.
+build_release() {
+    local ref="$1" sha name dir
+    sha="$(git -C "$REPO" rev-parse --short=10 "$ref^{commit}")"
+    name="$(git -C "$REPO" describe --tags --exact-match "$ref" 2>/dev/null || echo "$sha")"
+    dir="$RELEASES/$name-$sha"
+    if [ -f "$dir/.ready" ]; then echo "$dir"; return; fi
+    rm -rf "$dir.tmp"; mkdir -p "$dir.tmp"
+    git -C "$REPO" archive "$ref" | tar -x -C "$dir.tmp"
+    echo "$name ($sha)" > "$dir.tmp/VERSION"
+    for part in app discord; do
+        [ -f "$dir.tmp/$part/package.json" ] || continue
+        if [ -d "$CURRENT/$part/node_modules" ] && cmp -s "$CURRENT/$part/package-lock.json" "$dir.tmp/$part/package-lock.json" \
+           && { [ ! -e "$CURRENT/$part/patches" ] && [ ! -e "$dir.tmp/$part/patches" ] \
+                || diff -rq "$CURRENT/$part/patches" "$dir.tmp/$part/patches" >/dev/null 2>&1; }; then
+            say "  $part: packages unchanged, reusing them" >&2
+            cp -al "$CURRENT/$part/node_modules" "$dir.tmp/$part/node_modules"
+        else
+            say "  $part: installing packages (a few minutes)..." >&2
+            (cd "$dir.tmp/$part" && npm ci --no-audit --no-fund --loglevel=error >&2)
+        fi
+    done
+    say "  running self-tests..." >&2
+    local t; t="$(mktemp -d)"
+    (cd "$dir.tmp/app" && JUNIPER_DATA="$t" node tests/units.mjs >&2) || { rm -rf "$t" "$dir.tmp"; die "self-tests failed for $name, nothing changed"; }
+    if [ -f "$dir.tmp/discord/test.mjs" ]; then
+        (cd "$dir.tmp/discord" && node test.mjs >&2) || { rm -rf "$t" "$dir.tmp"; die "Discord self-tests failed for $name, nothing changed"; }
+    fi
+    rm -rf "$t"
+    touch "$dir.tmp/.ready"
+    mv "$dir.tmp" "$dir"
+    echo "$dir"
+}
+
+switch_to() {
+    local dir="$1"
+    if [ -L "$CURRENT" ]; then ln -sfn "$(readlink -f "$CURRENT")" "$PREVIOUS"; fi
+    ln -sfn "$dir" "$CURRENT"
+    install_units
+}
+
+install_units() {
+    install -m 0644 "$CURRENT/ops/systemd/"*.service "$CURRENT/ops/systemd/"*.timer "$UNIT_DIR/"
+    ln -sfn "$CURRENT/ops/juniper" "$BIN_DIR/juniper"
+    systemctl daemon-reload
+}
+
+# Healthy = a new heartbeat after the restart, and in the world if the server is up.
+wait_healthy() {
+    local since="$1" limit="${2:-240}" port
+    port="$(js 'try{console.log(require(process.argv[1]).port||25565)}catch{console.log(25565)}' "$DATA/settings.json")"
+    for _ in $(seq 1 $((limit / 5))); do
+        sleep 5
+        if js '
+          const h = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+          const fresh = Date.parse(h.time) > Number(process.argv[2]) * 1000;
+          process.exit(fresh && (h.connected || process.argv[3] === "down") ? 0 : 1)
+        ' "$DATA/heartbeat.json" "$since" "$(ss -ltn "( sport = :$port )" | grep -q ":$port" && echo up || echo down)" 2>/dev/null; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+restart_all() {
+    systemctl enable --quiet juniper juniper-discord juniper-watchdog.timer
+    systemctl restart juniper-discord || true
+    systemctl restart juniper
+    systemctl start juniper-watchdog.timer
+}
+
+cmd_update() {
+    need_root
+    local ref="" notify=0
+    for a in "$@"; do case "$a" in --quiet) QUIET=1 ;; --notify) notify=1 ;; *) ref="$a" ;; esac; done
+    if [ "$notify" = 1 ]; then
+        # started from Discord's /update: keep a log and leave the result for the Discord link
+        exec > >(tee "$DATA/last-update.log") 2>&1
+        trap 'write_update_result $?' EXIT
+    fi
+    say "Checking GitHub..."
+    git -C "$REPO" fetch --quiet --tags --force origin
+    if [ -z "$ref" ]; then
+        ref="$(git -C "$REPO" tag -l 'v*' --sort=-v:refname | head -n1)"
+        [ -n "$ref" ] || ref="origin/main"
+    fi
+    local want have
+    want="$(git -C "$REPO" rev-parse --short=10 "$ref^{commit}")" || die "no version called $ref"
+    have="$(basename "$(readlink -f "$CURRENT" 2>/dev/null || echo none)")"
+    if [[ "$have" == *"-$want" ]]; then echo "Juniper is already up to date ($(version_of "$CURRENT"))."; return 0; fi
+    say "Getting $ref ready..."
+    local dir; dir="$(build_release "$ref")"
+    local since; since="$(date +%s)"
+    switch_to "$dir"
+    restart_all
+    say "Started $(version_of "$CURRENT"), waiting for him to join..."
+    if wait_healthy "$since"; then
+        echo "Updated to $(version_of "$CURRENT"). He's back in the world."
+        prune
+    else
+        echo "The new version did not come up in time, going back to the one before."
+        cmd_rollback --auto
+        return 1
+    fi
+}
+
+write_update_result() {
+    local code="$1"
+    sleep 1   # let tee finish the log
+    js '
+    const fs = require("fs"); const [f, log, code] = process.argv.slice(1);
+    let lines = []; try { lines = fs.readFileSync(log, "utf8").trim().split("\n").filter(Boolean) } catch {}
+    const summary = (code === "0" ? lines.slice(-1) : lines.slice(-6)).join("\n").slice(0, 1500);
+    fs.writeFileSync(f + ".tmp", JSON.stringify({ at: new Date().toISOString(), ok: code === "0", notify: true, notified: false, summary }, null, 2));
+    fs.renameSync(f + ".tmp", f);
+    ' "$DATA/last-update.json" "$DATA/last-update.log" "$code" || true
+}
+
+cmd_rollback() {
+    need_root
+    [ -L "$PREVIOUS" ] || die "there is no earlier version to go back to"
+    local prev; prev="$(readlink -f "$PREVIOUS")"
+    ln -sfn "$(readlink -f "$CURRENT")" "$PREVIOUS"
+    ln -sfn "$prev" "$CURRENT"
+    install_units
+    local since; since="$(date +%s)"
+    restart_all
+    if wait_healthy "$since"; then echo "Back on $(version_of "$CURRENT")."; else echo "Back on $(version_of "$CURRENT"), but he has not joined yet. Check: juniper logs"; fi
+}
+
+# keep the current, the previous and the two newest other releases
+prune() {
+    local keep cur prev
+    cur="$(readlink -f "$CURRENT")"; prev="$(readlink -f "$PREVIOUS" 2>/dev/null || true)"
+    keep=0
+    for d in $(ls -1dt "$RELEASES"/*/ 2>/dev/null); do
+        d="${d%/}"
+        [ "$d" = "$cur" ] || [ "$d" = "$prev" ] && continue
+        keep=$((keep + 1))
+        [ $keep -le 2 ] && continue
+        rm -rf "$d"
+    done
+}
+
+set_paused() {
+    js '
+    const fs = require("fs"); const f = process.argv[1];
+    let c = {}; try { c = JSON.parse(fs.readFileSync(f, "utf8")) } catch {}
+    c.paused = process.argv[2] === "1"; c.changed_at = new Date().toISOString();
+    fs.writeFileSync(f + ".tmp", JSON.stringify(c, null, 2)); fs.renameSync(f + ".tmp", f);
+    ' "$DATA/control.json" "$1"
+}
+
+cmd_spend() {
+    js '
+    let s; try { s = require(process.argv[1]) } catch { console.log("No Claude spending recorded yet."); process.exit() }
+    const days = Object.keys(s.days).sort().slice(-7); let t = 0;
+    for (const d of days) { t += s.days[d].usd; console.log(`${d}  $${s.days[d].usd.toFixed(2)}  (${s.days[d].calls} calls)`) }
+    console.log(`Last ${days.length} days: $${t.toFixed(2)}`);
+    ' "$DATA/spend.json"
+}
+
+cmd_doctor() {
+    local ok=1
+    node -e 'process.exit(+process.versions.node.split(".")[0] >= 22 ? 0 : 1)' && echo "ok   Node $(node -v)" || { echo "FIX  Node 22 or newer is needed (have $(node -v))"; ok=0; }
+    command -v xvfb-run >/dev/null && echo "ok   xvfb-run (for his eyes)" || { echo "FIX  xvfb is missing: apt-get install -y xvfb"; ok=0; }
+    [ -f "$DATA/keys.json" ] && grep -q ANTHROPIC_API_KEY "$DATA/keys.json" && echo "ok   Claude key present" || { echo "FIX  no ANTHROPIC_API_KEY in $DATA/keys.json"; ok=0; }
+    grep -q DISCORD_BOT_TOKEN "$DATA/keys.json" 2>/dev/null && echo "ok   Discord token present" || echo "note no Discord token (run: juniper discord-setup)"
+    [ -L "$CURRENT" ] && echo "ok   running version $(version_of "$CURRENT")" || { echo "FIX  no current version installed"; ok=0; }
+    awk '/MemAvailable/ {m=$2/1024; printf (m<300?"FIX  only %d MB memory free\n":"ok   %d MB memory free\n"), m}' /proc/meminfo
+    awk '/SwapTotal/ {t=$2} /SwapFree/ {f=$2} END {if (t>0) printf "ok   swap %d MB used of %d MB\n", (t-f)/1024, t/1024}' /proc/meminfo
+    hb_line
+    [ $ok = 1 ]
+}
+
+cmd_discord_setup() {
+    need_root
+    echo "Discord setup. Your answers are saved only on this server."
+    read -r -p "Your Discord user id (a long number): " uid
+    uid="$(echo "$uid" | tr -cd '0-9')"
+    read -r -s -p "The bot token (paste it, it will not show): " tok; echo
+    tok="$(printf '%s' "$tok" | sed -e 's/\x1b\[20[01]~//g' | tr -d '[:space:]~')"
+    [ -n "$uid" ] && [ -n "$tok" ] || die "need both the user id and the token"
+    js '
+    const fs = require("fs"); const [kf, cf, uid, tok] = process.argv.slice(1);
+    const rd = f => { try { return JSON.parse(fs.readFileSync(f, "utf8")) } catch { return {} } };
+    const k = rd(kf); k.DISCORD_BOT_TOKEN = tok; fs.writeFileSync(kf, JSON.stringify(k, null, 2), { mode: 0o600 });
+    const c = rd(cf); c.discord = { ...(c.discord || {}), enabled: true, kaiUserId: uid }; fs.writeFileSync(cf, JSON.stringify(c, null, 2));
+    ' "$DATA/keys.json" "$DATA/config.json" "$uid" "$tok"
+    systemctl restart juniper-discord juniper
+    echo "Saved. Discord restarts now; DM the bot in a minute to say hi."
+}
+
+case "${1:-status}" in
+    status) cmd_status ;;
+    logs) shift; cmd_logs "$@" ;;
+    update) shift; cmd_update "$@" ;;
+    rollback) cmd_rollback ;;
+    restart) need_root; systemctl restart juniper; echo "Restarting Juniper." ;;
+    stop) need_root; systemctl stop juniper; echo "Juniper stopped. Start him again with: juniper start" ;;
+    start) need_root; systemctl start juniper; echo "Starting Juniper." ;;
+    pause) set_paused 1; echo "Paused. He stops his own plans but still talks. Undo with: juniper resume" ;;
+    resume) set_paused 0; echo "Resumed." ;;
+    spend) cmd_spend ;;
+    doctor) cmd_doctor ;;
+    discord-setup) cmd_discord_setup ;;
+    version) version_of "$CURRENT" ;;
+    help|-h|--help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' ;;
+    *) die "unknown command '$1' (try: juniper help)" ;;
+esac

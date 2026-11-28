@@ -1,0 +1,10 @@
+{
+  "name": "juniper-discord",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Juniper's Discord link, run as its own service so it never disturbs his Minecraft connection.",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": { "start": "node service.mjs", "test": "node test.mjs" },
+  "dependencies": { "discord.js": "14.28.1" }
+}

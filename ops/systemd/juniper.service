@@ -1,0 +1,26 @@
+[Unit]
+Description=Juniper (Junie_Lantern), Kai's Minecraft friend
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+Environment=JUNIPER_DATA=/srv/juniper/data
+Environment=NODE_ENV=production
+WorkingDirectory=/srv/juniper/data
+# Wait (up to 10 minutes) for the Minecraft server instead of a fixed delay.
+TimeoutStartSec=15min
+ExecStartPre=/srv/juniper/current/ops/wait-for-server.sh
+ExecStart=/usr/bin/xvfb-run -a /usr/bin/env node --max-old-space-size=256 /srv/juniper/current/app/main.js
+Restart=always
+RestartSec=15
+# Keep him light: the box has 4 GB and Paper uses 2.5 GB of it.
+MemoryHigh=1000M
+MemoryMax=1300M
+Nice=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,19 @@
+[Unit]
+Description=Juniper's Discord link
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+Environment=JUNIPER_DATA=/srv/juniper/data
+WorkingDirectory=/srv/juniper/data
+ExecStart=/usr/bin/env node --max-old-space-size=128 /srv/juniper/current/discord/service.mjs
+Restart=always
+RestartSec=30
+MemoryMax=250M
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
