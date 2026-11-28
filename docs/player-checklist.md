@@ -81,7 +81,7 @@ Minecraft Java 1.21.6, survival. The list follows the game's advancements (Story
 | Boats | ❌ his body (Mineflayer) cannot steer a boat yet, so he swims or bridges | later |
 | Maps and compass, recovery compass, lodestone | ❌ | J |
 | Archaeology: brushes, suspicious sand, decorated pots | ❌ | J |
-| Trial chambers: trial keys, vaults, the breeze, mace | ❌ | G |
+| Trial chambers: trial keys, vaults, the breeze, mace | ✅ `!goToTrialChamber`, `!raidTrialChamber` (beats the waves, takes the keys, opens the vaults), `!openVaults`; the mace with `!craftRecipe` | G |
 
 ## Villages and trading
 
@@ -108,10 +108,10 @@ Minecraft Java 1.21.6, survival. The list follows the game's advancements (Story
 |---|---|---|
 | Get obsidian, build and light a portal | ✅ `!buildNetherPortal`, `!lightPortal` | E |
 | Short, safe Nether trips (gold armor for piglins, fire resistance, blocks) | ✅ `!enterPortal`, `!goHomeThroughPortal`, remembers both portals, never sleeps there | E |
-| Fortress: blaze rods, nether wart, wither skeletons | ❌ | G |
-| Bastions, piglin bartering with gold | Bartering ✅ `!barterWithPiglins`; bastions ❌ | E / G |
-| Ancient debris, netherite, smithing table upgrades, armor trims | ❌ | G |
-| Striders over lava | ❌ | G |
+| Fortress: blaze rods, nether wart, wither skeletons | ✅ `!findFortress`, `!getBlazeRods` (bow for far blazes), `!harvestNetherWart` (plants some back), `!huntWitherSkeletons` | G |
+| Bastions, piglin bartering with gold | Bartering ✅ `!barterWithPiglins`; bastions 🟡 he can `!lootChest` there, but piglins get angry when a chest is opened, and he doesn't plan a bastion raid yet | E / G |
+| Ancient debris, netherite, smithing table upgrades, armor trims | ✅ `!mineAncientDebris` (y 15, stops at lava), `!makeNetherite`, `!upgradeToNetherite`, `!trimArmor`, `!copyTemplate` | G |
+| Striders over lava | ❌ his body can't steer a ridden mob yet (same as boats and horses), so he bridges | later |
 
 ## The End
 

@@ -10,7 +10,7 @@ import Vec3 from 'vec3';
 
 // y -53 is just above where 1.18+ caves fill with lava (-55 and lower), and
 // still has most of the diamonds that -58 has. He is scared of lava.
-export const DEFAULTS = { enabled: true, mineY: -53, mainLength: 16, branchEvery: 4, branchLength: 8, torchEvery: 7, maxMinutes: 15, minHealth: 9, minFood: 7 };
+export const DEFAULTS = { enabled: true, netherY: 15, mineY: -53, mainLength: 16, branchEvery: 4, branchLength: 8, torchEvery: 7, maxMinutes: 15, minHealth: 9, minFood: 7 };
 
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const count = (bot, name) => bot.inventory.items().filter(i => i.name === name).reduce((a, i) => a + i.count, 0);
@@ -20,7 +20,20 @@ const normDim = d => String(d || 'overworld').replace(/^minecraft:/, '');
 
 export const ORES = ['diamond_ore', 'deepslate_diamond_ore', 'iron_ore', 'deepslate_iron_ore', 'gold_ore', 'deepslate_gold_ore',
     'redstone_ore', 'deepslate_redstone_ore', 'lapis_ore', 'deepslate_lapis_ore', 'coal_ore', 'deepslate_coal_ore',
-    'copper_ore', 'deepslate_copper_ore', 'emerald_ore', 'deepslate_emerald_ore'];
+    'copper_ore', 'deepslate_copper_ore', 'emerald_ore', 'deepslate_emerald_ore',
+    'ancient_debris', 'nether_gold_ore', 'nether_quartz_ore'];
+// the weakest pickaxe that gets the drop
+const NEEDS = { diamond: 'iron', gold: 'iron', redstone: 'iron', emerald: 'iron', iron: 'stone', lapis: 'stone', copper: 'stone', ancient_debris: 'diamond' };
+const TIER = ['wooden', 'golden', 'stone', 'iron', 'diamond', 'netherite'];
+const tierOf = pick => pick ? Math.max(0, TIER.indexOf(pick.split('_')[0])) : -1;
+export const oreKind = name => name === 'ancient_debris' ? 'ancient_debris' : name.replace('deepslate_', '').replace('_ore', '');
+// can his best pickaxe get anything from this ore?
+export function canHarvest(bot, name) {
+    const need = NEEDS[oreKind(name)];
+    const have = tierOf(bestPick(bot));
+    if (have < 0) return false;
+    return !need || have >= TIER.indexOf(need);
+}
 const LIQUID = ['lava', 'water', 'flowing_lava', 'flowing_water'];
 const FALLING = ['gravel', 'sand', 'red_sand', 'suspicious_gravel', 'suspicious_sand'];
 const AIRY = ['air', 'cave_air', 'void_air', 'torch', 'wall_torch', 'short_grass', 'tall_grass', 'glow_lichen', 'vine'];
@@ -116,7 +129,7 @@ export class Miner {
     }
 
     noteOre(name) {
-        const k = name.replace('deepslate_', '').replace('_ore', '');
+        const k = { ancient_debris: 'ancient debris', nether_gold: 'nether gold', nether_quartz: 'quartz' }[oreKind(name)] || oreKind(name);
         this.found[k] = (this.found[k] || 0) + 1;
     }
 
@@ -154,11 +167,12 @@ export class Miner {
         const shell = [];
         for (const lvl of [0, 1]) for (const side of [left(dir), right(dir)]) shell.push(feet.offset(side.x, lvl, side.z));
         shell.push(feet.offset(0, 2, 0), feet.offset(0, -1, 0));
-        const queue = shell.filter(p => ORES.includes(nameAt(this.bot, p)));
+        const isOre = p => { const n = nameAt(this.bot, p); return ORES.includes(n) && canHarvest(this.bot, n); };
+        const queue = shell.filter(isOre);
         let taken = 0;
         while (queue.length && taken < 12 && !this.worry()) {
             const p = queue.shift();
-            if (this.mined.has(key(p)) || !ORES.includes(nameAt(this.bot, p))) continue;
+            if (this.mined.has(key(p)) || !isOre(p)) continue;
             if (this.bot.entity.position.distanceTo(p.offset(0.5, 0.5, 0.5)) > 4.5) continue;
             if (p.y < feet.y && p.x === feet.x && p.z === feet.z) {
                 // under his own feet: only if there is solid ground under that too
@@ -212,7 +226,8 @@ export class Miner {
     }
 
     summary() {
-        const parts = Object.entries(this.found).sort((a, b) => (b[0] === 'diamond') - (a[0] === 'diamond') || b[1] - a[1]).map(([k, v]) => `${v} ${k}`);
+        const top = k => k === 'diamond' || k === 'ancient debris';
+        const parts = Object.entries(this.found).sort((a, b) => top(b[0]) - top(a[0]) || b[1] - a[1]).map(([k, v]) => `${v} ${k}`);
         return parts.length ? parts.join(', ') : 'no ore';
     }
 }
@@ -254,13 +269,22 @@ const WHY = {
     unloaded: 'that part of the world was not loaded',
 };
 
-export async function branchMine(agent, skills, book, { length, interrupted = () => false, cfg = DEFAULTS, isProtected } = {}) {
+export async function branchMine(agent, skills, book, { length, interrupted = () => false, cfg = DEFAULTS, isProtected, nether = false } = {}) {
     const bot = agent.bot;
-    const c = { ...DEFAULTS, ...cfg };
+    let c = { ...DEFAULTS, ...cfg };
     const dim = normDim(bot.game?.dimension);
-    if (dim !== 'overworld') return dim === 'the_nether' ? 'Branch mining is for the overworld. Ancient debris in the Nether is a different job.' : 'You can only branch mine in the overworld.';
-    if (!bestPick(bot)) return 'You need a pickaxe to mine. Craft one first.';
-    if (count(bot, 'torch') < 6) return `Take at least 6 torches down with you (you have ${count(bot, 'torch')}). It is very dark down there. Craft torches from sticks and coal.`;
+    if (nether) {
+        // ancient debris: y 8 to 22 in the Nether, best near 15. Lava is everywhere, so every dig is checked.
+        if (dim !== 'the_nether') return 'Ancient debris is only in the Nether. Go through a portal first.';
+        if (!['netherite_pickaxe', 'diamond_pickaxe'].some(p => count(bot, p) > 0)) return 'Ancient debris needs a diamond pickaxe. Any weaker one breaks it into nothing.';
+        const y = Math.floor(bot.entity.position.y);
+        if (y < c.netherY - 4) return `You are at y ${y}, below where ancient debris is. Climb up to about y ${c.netherY} first.`;
+        c = { ...c, mineY: c.netherY, torchEvery: 1e9 }; // lava and fire light the Nether; torches are optional here
+    } else {
+        if (dim !== 'overworld') return dim === 'the_nether' ? 'Branch mining is for the overworld. In the Nether, !mineAncientDebris digs for ancient debris.' : 'You can only branch mine in the overworld.';
+        if (!bestPick(bot)) return 'You need a pickaxe to mine. Craft one first.';
+        if (count(bot, 'torch') < 6) return `Take at least 6 torches down with you (you have ${count(bot, 'torch')}). It is very dark down there. Craft torches from sticks and coal.`;
+    }
     const m = new Miner(agent, skills, { interrupted, cfg: c, isProtected });
     const start = bot.entity.position.floored();
     let top = start, bottom = start;
@@ -303,7 +327,8 @@ export async function branchMine(agent, skills, book, { length, interrupted = ()
     book?.add({ top, bottom, y: bottom.y, dimension: dim, found: m.found });
     const end = why && why !== 'stopped' ? ` You stopped because ${WHY[why] || why}.` : '';
     const up = top.y !== bottom.y ? ` Your stairs back up start at ${top.x}, ${top.y}, ${top.z}.` : '';
-    return `You branch mined at y ${bottom.y}: ${m.dug} blocks dug, and you found ${m.summary()}.${end}${up}`;
+    const what = nether ? 'You dug for ancient debris' : 'You branch mined';
+    return `${what} at y ${bottom.y}: ${m.dug} blocks dug, and you found ${m.summary()}.${end}${up}`;
 }
 
 export async function leaveMine(agent, skills, book) {
@@ -314,7 +339,7 @@ export async function leaveMine(agent, skills, book) {
     return ok ? 'You climbed back up out of your mine.' : 'You could not find the way back up your stairs.';
 }
 
-export const MINING_HINT = 'Mining: !branchMine digs stairs down to y -53 (never straight down), a tunnel with side branches, torches as you go and every ore in the walls, and stops at lava, water, bedrock, when you are hurt or hungry. Take an iron pickaxe (diamonds need iron or better), torches, food and spare blocks. !leaveMine climbs back up your stairs.';
+export const MINING_HINT = 'Mining: !branchMine digs stairs down to y -53 (never straight down), a tunnel with side branches, torches as you go and every ore in the walls, and stops at lava, water, bedrock, when you are hurt or hungry. Take an iron pickaxe (diamonds need iron or better), torches, food and spare blocks. !leaveMine climbs back up your stairs. In the Nether, !mineAncientDebris does the same at y 15 for ancient debris (needs a diamond pickaxe); smelt it into netherite scrap.';
 
 export function miningCommands({ getBook, getSkills, isProtectedPos, cfg = DEFAULTS }) {
     const c = { ...DEFAULTS, ...cfg };
@@ -334,6 +359,11 @@ export function miningCommands({ getBook, getSkills, isProtectedPos, cfg = DEFAU
             const r = await run(agent, 'action:branchMine', i => branchMine(agent, getSkills(), getBook(), { length, interrupted: i, cfg: c, isProtected: isProtectedPos }));
             return r && note + r;
         }
+    }, {
+        name: '!mineAncientDebris',
+        description: 'In the Nether: dig stairs down to y 15 and tunnels with side branches for ancient debris, the way to netherite. Stops at lava. Needs a diamond pickaxe, food and spare netherrack or cobblestone. Wear gold.',
+        params: { 'length': { type: 'int', description: 'How long the main tunnel is, 4 to 48 blocks (24 is a good start).', domain: [4, 49] } },
+        perform: (agent, length) => run(agent, 'action:mineAncientDebris', i => branchMine(agent, getSkills(), getBook(), { length, interrupted: i, cfg: c, isProtected: isProtectedPos, nether: true }))
     }, {
         name: '!leaveMine',
         description: 'Walk back up the stairs of your nearest mine to the top.',

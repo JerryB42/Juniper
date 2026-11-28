@@ -61,7 +61,12 @@ Drills: pillar, oldPillar, bridge, walkAround, mineStone, chopTree, placeTorch, 
 - On a long fall he pours water just before the ground and picks it back up.
 - `!shootAt` uses a bow or crossbow and aims for the arrow's drop. He never shoots players, pets, villagers or animals he keeps.
 
-Settings: `mining` and `combat` in `data/config.json` (`"enabled": false` turns one off).
+- In the Nether, `!mineAncientDebris` digs the same way at y 15 for ancient debris (it needs a diamond pickaxe), and a weaker pickaxe simply leaves ores it can't harvest.
+- Fortresses: `!findFortress` walks until he sees one (or goes back to one he remembers), `!getBlazeRods` fights blazes by their spawner, `!harvestNetherWart` picks ripe wart and plants some back, `!huntWitherSkeletons` fights them for skulls. Every fight stops when he gets hurt, and only those mobs are attacked.
+- Netherite: `!makeNetherite` smelts debris into scrap and crafts ingots with gold, `!upgradeToNetherite` uses a smithing table and an upgrade template, `!trimArmor` and `!copyTemplate` do the rest of the smithing table.
+- Trial chambers: `!raidTrialChamber` beats the waves at the trial spawners, picks up the keys and opens the vaults (`!openVaults` on its own).
+
+Settings: `mining`, `combat`, `fortress` and `trials` in `data/config.json` (`"enabled": false` turns one off).
 
 ## What he remembers
 

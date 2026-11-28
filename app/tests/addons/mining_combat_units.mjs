@@ -177,7 +177,7 @@ await t('branch mining: clear answers before going', async () => {
     bot.game.dimension = 'minecraft:the_nether';
     assert.match(await Mi.branchMine(agent, skills, null, {}), /overworld/);
     const cmds = Mi.miningCommands({ getBook: () => null, getSkills: () => skills, isProtectedPos: () => false });
-    assert.deepEqual(cmds.map(c => c.name), ['!branchMine', '!leaveMine']);
+    assert.deepEqual(cmds.map(c => c.name), ['!branchMine', '!mineAncientDebris', '!leaveMine']);
 });
 
 // ---------------------------------------------------------------- armor
