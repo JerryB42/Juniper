@@ -36,7 +36,8 @@ import { ScaffoldTracker, installScaffoldCleanup, scaffoldCommand, DEFAULTS as S
 import { SignBook, signCommands, SIGN_HINT, DEFAULTS as SIGN_DEFAULTS } from './signs.js';
 import { screenshotCommand, SCREENSHOT_HINT, DEFAULTS as SCREENSHOT_DEFAULTS } from './screenshot.js';
 import { TripLog, installTrips, tripCommands, TRIP_HINT, DEFAULTS as TRIP_DEFAULTS } from './trips.js';
-import { FarmBook, farmCommands, FARM_HINT, DEFAULTS as FARM_DEFAULTS } from './farming.js';
+import { FarmBook, farmCommands, findFarmSpot, FARM_HINT, DEFAULTS as FARM_DEFAULTS } from './farming.js';
+import { PenBook, animalCommands, spareAnimals, ANIMAL_HINT, DEFAULTS as ANIMAL_DEFAULTS } from './animals.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -88,6 +89,7 @@ const DEFAULT_CONFIG = {
     screenshots: { ...SCREENSHOT_DEFAULTS },
     trips: { ...TRIP_DEFAULTS },
     farming: { ...FARM_DEFAULTS },
+    animals: { ...ANIMAL_DEFAULTS },
     // !stay never lasts forever: he goes back to his own life after a while
     stay: { maxMinutes: 10, kaiMaxMinutes: 30 }
 };
@@ -357,7 +359,7 @@ export async function installJuniperAddons(root, overrides = {}) {
             for (const c of signCommands({ getBook: () => state.signs, getSkills: () => skillsMod,
                 isProtected: pos => placeGuards.some(g => g(pos)), dayLog: () => state.dayLog })) commands.__juniperAddCommand(c);
         }
-        if (cfg.trips.enabled || cfg.farming.enabled) {
+        if (cfg.trips.enabled || cfg.farming.enabled || cfg.animals.enabled) {
             const skillsP = overrides.skills ? Promise.resolve(overrides.skills) : imp(root, 'src/agent/library/skills.js');
             let skillsMod = overrides.skills || null; skillsP.then(m => { skillsMod = m; }).catch(() => { });
             const getHome = agent => agent.juniperHome?.home || null;
@@ -365,6 +367,10 @@ export async function installJuniperAddons(root, overrides = {}) {
                 isProtected: block => breakGuards.some(g => g(block)), dayLog: () => state.dayLog, maxMinutes: cfg.trips.maxMinutes })) commands.__juniperAddCommand(c);
             if (cfg.farming.enabled) for (const c of farmCommands({ getBook: () => state.farm, getSkills: () => skillsMod, getHome,
                 isProtectedPos: pos => placeGuards.some(g => g(pos)), isProtectedBlock: block => breakGuards.some(g => g(block)), maxMinutes: cfg.farming.maxMinutes })) commands.__juniperAddCommand(c);
+            // a pen never goes over his farm or anything protected
+            const onFarm = pos => !!state.farm?.plots.some(q => Math.abs(q.x - pos.x) <= 1 && Math.abs(q.z - pos.z) <= 1);
+            if (cfg.animals.enabled) for (const c of animalCommands({ getPens: () => state.pens, getSkills: () => skillsMod, getHome, findSpot: findFarmSpot,
+                isProtectedPos: pos => onFarm(pos) || placeGuards.some(g => g(pos)), cfg: cfg.animals })) commands.__juniperAddCommand(c);
         }
         if (cfg.people.enabled) commands.__juniperAddCommand({
             name: '!people',
@@ -425,6 +431,10 @@ async function startAddons(agent, state, cfg, root, getKey, addedCommand, overri
         if (cfg.rules.enabled) state.rules = new KaiRules(botDir, cfg.rules);
         if (cfg.signs.enabled) state.signs = new SignBook(botDir, cfg.signs);
         if (cfg.farming.enabled) state.farm = new FarmBook(botDir, cfg.farming);
+        if (cfg.animals.enabled) {
+            state.pens = new PenBook(botDir);
+            spareAnimals(overrides.modes || juniperModesRef, { getPens: () => state.pens, getHome: a => a.juniperHome?.home || null });
+        }
         if (cfg.trips.enabled) {
             state.trips = new TripLog(botDir, cfg.trips);
             installTrips(agent, state.trips, { getHome: () => agent.juniperHome?.home || null, dayLog: state.dayLog });
@@ -627,6 +637,10 @@ function buildPromptExtra(state, cfg) {
     if (state.farm) {
         parts.push(FARM_HINT);
         try { const farm = state.farm.promptLine(bot); if (farm) parts.push(farm); } catch { }
+    }
+    if (state.pens) {
+        parts.push(ANIMAL_HINT);
+        try { const pen = state.pens.promptLine(bot); if (pen) parts.push(pen); } catch { }
     }
     const trouble = state.failures?.promptLine();
     if (trouble) parts.push(trouble);

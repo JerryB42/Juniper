@@ -109,5 +109,12 @@
     "maxPlots": 81,
     "searchRadius": 20,
     "maxMinutes": 6
+  },
+  "animals": {
+    "enabled": true,
+    "breedCooldownMinutes": 5,
+    "maxMinutes": 6,
+    "fishMinutes": 8,
+    "penSize": 7
   }
 }

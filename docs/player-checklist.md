@@ -55,20 +55,20 @@ Minecraft Java 1.21.6, survival. The list follows the game's advancements (Story
 | Replant, bone meal, a small farm by home with water | ✅ `!tendFarm(true)` uses bone meal | C |
 | Sugar cane, pumpkins, melons, berries, saplings, cactus | ✅ `!plant`, `!harvest` (cocoa not yet) | C |
 | Cook and keep a stock of food | 🟡 he cooks with the furnace; `!packForTrip` reminds him when food is low | C |
-| Fishing with a rod | ❌ | D |
+| Fishing with a rod | ✅ `!goFishing` | D |
 | Cake, cookies, pies, stews | 🟡 `!craftRecipe` if he has the parts | C |
-| Honey and honeycomb (campfire under the nest) | ❌ | D |
+| Honey and honeycomb (campfire under the nest) | ❌ | J |
 
 ## Animals
 
 | What | Now | Release |
 |---|---|---|
-| Hunt for food and leather | ✅ his hunting mode | |
-| Breed cows, sheep, pigs, chickens; build pens; use leads | ❌ | D |
-| Shear sheep, milk cows, collect eggs | ❌ | D |
-| Tame wolves and cats, have them sit at home | ❌ | D |
-| Tame, saddle and ride a horse; wolf armor | ❌ | D |
-| Armadillo scutes, axolotls in a bucket, frogs | ❌ | D |
+| Hunt for food and leather | ✅ his hunting mode, never in his pen or around home | D |
+| Breed cows, sheep, pigs, chickens; build pens; use leads | ✅ `!breedAnimals`, `!buildPen`, `!bringToPen` | D |
+| Shear sheep, milk cows, collect eggs | ✅ `!shearSheep`, `!milkCow`, eggs with `!pickupItems` | D |
+| Tame wolves and cats, have them sit at home | ✅ `!tameAnimal`, `!petsSit` | D |
+| Tame, saddle and ride a horse; wolf armor | 🟡 tames and saddles (`!tameAnimal("horse")`, `!saddleHorse`) and leads it; riding where he wants needs steering his body cannot do yet; wolf armor later | D |
+| Armadillo scutes, axolotls in a bucket, frogs | ❌ | L |
 | Happy ghast (raise one, ride it with a harness) | ❌ | L |
 
 ## Exploring and adventures

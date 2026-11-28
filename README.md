@@ -49,6 +49,7 @@ Put `.schem` (WorldEdit) or `.litematic` (Litematica) files in `/srv/juniper/dat
 - Signs he put up (`signs.json`), a few a day at most.
 - Trips (`trips.json`): where he went, what he found and how it ended. A trip ends by itself when he gets home.
 - His farm (`farm.json`): the plots he planted, so he can harvest and replant them.
+- His animal pens (`pens.json`). His hunting mode never takes animals from a pen or from around home.
 
 What he can do as a player, and what is still to come: `docs/player-checklist.md`.
 
