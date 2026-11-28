@@ -96,20 +96,20 @@ Minecraft Java 1.21.6, survival. The list follows the game's advancements (Story
 
 | What | Now | Release |
 |---|---|---|
-| Enchanting table with bookshelves, lapis, levels | ❌ | E |
-| Anvil: combine, repair, rename, books | ❌ | E |
-| Grindstone | ❌ | E |
-| Brewing: blaze powder, nether wart, potions he needs | ❌ | E |
-| Gather experience on purpose | ❌ | E |
+| Enchanting table with bookshelves, lapis, levels | ✅ `!enchantItem` | E |
+| Anvil: combine, repair, rename, books | ✅ `!useAnvil` | E |
+| Grindstone | ✅ `!useGrindstone` | E |
+| Brewing: blaze powder, nether wart, potions he needs | ✅ `!brewPotion` (15 potions, longer, stronger, splash) | E |
+| Gather experience on purpose | ❌ (he gets XP from mining, smelting and breeding; farming XP on purpose comes with mob farms) | K |
 
 ## The Nether
 
 | What | Now | Release |
 |---|---|---|
-| Get obsidian, build and light a portal | ❌ | E |
-| Short, safe Nether trips (gold armor for piglins, fire resistance, blocks) | ❌ | E |
+| Get obsidian, build and light a portal | ✅ `!buildNetherPortal`, `!lightPortal` | E |
+| Short, safe Nether trips (gold armor for piglins, fire resistance, blocks) | ✅ `!enterPortal`, `!goHomeThroughPortal`, remembers both portals, never sleeps there | E |
 | Fortress: blaze rods, nether wart, wither skeletons | ❌ | G |
-| Bastions, piglin bartering with gold | ❌ | G |
+| Bastions, piglin bartering with gold | Bartering ✅ `!barterWithPiglins`; bastions ❌ | E / G |
 | Ancient debris, netherite, smithing table upgrades, armor trims | ❌ | G |
 | Striders over lava | ❌ | G |
 

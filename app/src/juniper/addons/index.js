@@ -38,6 +38,8 @@ import { screenshotCommand, SCREENSHOT_HINT, DEFAULTS as SCREENSHOT_DEFAULTS } f
 import { TripLog, installTrips, tripCommands, TRIP_HINT, DEFAULTS as TRIP_DEFAULTS } from './trips.js';
 import { FarmBook, farmCommands, findFarmSpot, FARM_HINT, DEFAULTS as FARM_DEFAULTS } from './farming.js';
 import { PenBook, animalCommands, spareAnimals, ANIMAL_HINT, DEFAULTS as ANIMAL_DEFAULTS } from './animals.js';
+import { magicCommands, magicPromptLine, MAGIC_HINT, DEFAULTS as MAGIC_DEFAULTS } from './magic.js';
+import { NetherLog, netherCommands, NETHER_HINT, DEFAULTS as NETHER_DEFAULTS } from './nether.js';
 import { startPracticeWatch } from '../practice.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -92,6 +94,8 @@ const DEFAULT_CONFIG = {
     trips: { ...TRIP_DEFAULTS },
     farming: { ...FARM_DEFAULTS },
     animals: { ...ANIMAL_DEFAULTS },
+    magic: { ...MAGIC_DEFAULTS },
+    nether: { ...NETHER_DEFAULTS },
     // `juniper practice`: drills in the helper plugin's practice world, only when Kai starts one
     practice: { enabled: true },
     // !stay never lasts forever: he goes back to his own life after a while
@@ -379,7 +383,7 @@ export async function installJuniperAddons(root, overrides = {}) {
             for (const c of signCommands({ getBook: () => state.signs, getSkills: () => skillsMod,
                 isProtected: pos => placeGuards.some(g => g(pos)), dayLog: () => state.dayLog })) commands.__juniperAddCommand(c);
         }
-        if (cfg.trips.enabled || cfg.farming.enabled || cfg.animals.enabled) {
+        if (cfg.trips.enabled || cfg.farming.enabled || cfg.animals.enabled || cfg.magic.enabled || cfg.nether.enabled) {
             const skillsP = overrides.skills ? Promise.resolve(overrides.skills) : imp(root, 'src/agent/library/skills.js');
             let skillsMod = overrides.skills || null; skillsP.then(m => { skillsMod = m; }).catch(() => { });
             const getHome = agent => agent.juniperHome?.home || null;
@@ -391,6 +395,9 @@ export async function installJuniperAddons(root, overrides = {}) {
             const onFarm = pos => !!state.farm?.plots.some(q => Math.abs(q.x - pos.x) <= 1 && Math.abs(q.z - pos.z) <= 1);
             if (cfg.animals.enabled) for (const c of animalCommands({ getPens: () => state.pens, getSkills: () => skillsMod, getHome, findSpot: findFarmSpot,
                 isProtectedPos: pos => onFarm(pos) || placeGuards.some(g => g(pos)), cfg: cfg.animals })) commands.__juniperAddCommand(c);
+            if (cfg.magic.enabled) for (const c of magicCommands({ getSkills: () => skillsMod, cfg: cfg.magic })) commands.__juniperAddCommand(c);
+            if (cfg.nether.enabled) for (const c of netherCommands({ getLog: () => state.nether, getSkills: () => skillsMod, getMap: () => state.map,
+                isProtectedPos: pos => onFarm(pos) || placeGuards.some(g => g(pos)), cfg: cfg.nether })) commands.__juniperAddCommand(c);
         }
         if (cfg.people.enabled) commands.__juniperAddCommand({
             name: '!people',
@@ -455,6 +462,8 @@ async function startAddons(agent, state, cfg, root, getKey, addedCommand, overri
             state.pens = new PenBook(botDir);
             spareAnimals(overrides.modes || juniperModesRef, { getPens: () => state.pens, getHome: a => a.juniperHome?.home || null });
         }
+        if (cfg.magic.enabled) state.magic = true;
+        if (cfg.nether.enabled) state.nether = new NetherLog(botDir);
         if (cfg.trips.enabled) {
             state.trips = new TripLog(botDir, cfg.trips);
             installTrips(agent, state.trips, { getHome: () => agent.juniperHome?.home || null, dayLog: state.dayLog });
@@ -672,6 +681,18 @@ function buildPromptExtra(state, cfg) {
     if (state.pens) {
         parts.push(ANIMAL_HINT);
         try { const pen = state.pens.promptLine(bot); if (pen) parts.push(pen); } catch { }
+    }
+    // these two only when they could matter, to keep his prompt short
+    const has = n => !!bot?.inventory?.items?.().some(i => i.name === n);
+    if (state.magic && bot && ((bot.experience?.level ?? 0) >= 1 || ['lapis_lazuli', 'nether_wart', 'glass_bottle', 'enchanted_book'].some(has))) {
+        parts.push(MAGIC_HINT);
+        const xp = magicPromptLine(bot);
+        if (xp) parts.push(xp);
+    }
+    if (state.nether && bot) {
+        const inNether = String(bot.game?.dimension || '').includes('nether');
+        if (inNether || ['obsidian', 'flint_and_steel', 'fire_charge'].some(has) || state.nether.data.trips) parts.push(NETHER_HINT);
+        try { const n = state.nether.promptLine(bot.entity?.position, bot.game?.dimension); if (n) parts.push(n); } catch { }
     }
     const trouble = state.failures?.promptLine();
     if (trouble) parts.push(trouble);

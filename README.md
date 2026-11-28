@@ -40,7 +40,7 @@ He can also fetch them himself: `!findSchematicsOnline("what")` searches planetm
 
 ## Practice
 
-`juniper practice` has him run his skills over and over in a small flat practice world inside your own server, then puts everything back. It needs the Juniper Helper plugin 0.2.0 or newer (`juniper plugin`, then restart the server in AMP). No second server is started and no Claude is used.
+`juniper practice` has him run his skills over and over in a small flat practice world inside your own server, then puts everything back. It needs the Juniper Helper plugin 0.2.1 or newer (`juniper plugin`, then restart the server in AMP). No second server is started and no Claude is used.
 
 ```
 juniper practice                  every drill, 2 runs each
@@ -51,7 +51,7 @@ juniper practice stop             stop after the drill he is on
 
 What happens: his own plans pause, the plugin saves his things, XP, health and spot, and loads the world `juniper_practice` (flat, peaceful, no mobs, always day). Each drill gets a fresh 41 x 41 patch far out at x 5000 and up, with only the items it needs. At the end he gets his things and his spot back, the world is unloaded and his plans carry on. If the server stops or crashes mid-run, he gets them back the next time he joins; an op can also force it with `/junie practice end`.
 
-Drills: pillar, oldPillar, bridge, walkAround, mineStone, chopTree, placeTorch, walkOut, craft, smelt, farm, pen, breed, tame, fish. The report goes to `data/reports/practice-*.txt` (the last 10 are kept). The same drills (except the last seven) also run without any server in `app/tests/practice/practice.mjs`.
+Drills: pillar, oldPillar, bridge, walkAround, mineStone, chopTree, placeTorch, walkOut, craft, smelt, farm, pen, breed, tame, fish, enchant, anvil, brew, portal (builds and lights one, never goes in). The report goes to `data/reports/practice-*.txt` (the last 10 are kept). The first eight also run without any server in `app/tests/practice/practice.mjs`.
 
 ## What he remembers
 

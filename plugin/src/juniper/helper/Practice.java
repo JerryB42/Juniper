@@ -79,6 +79,7 @@ final class Practice implements PluginMessageListener {
                 case "fill" -> err = fill(p, m);
                 case "spawn" -> err = spawn(p, m);
                 case "tp" -> err = tp(p, m);
+                case "xp" -> err = xp(p, PracticeRules.num(m, "level", -1));
                 case "end" -> err = end(p);
                 default -> err = "unknown practice step";
             }
@@ -175,6 +176,15 @@ final class Practice implements PluginMessageListener {
         Material m = Material.matchMaterial(PracticeRules.name(item));
         if (m == null || !m.isItem()) return "unknown item";
         p.getInventory().addItem(new ItemStack(m, count));
+        return null;
+    }
+
+    private String xp(Player p, int level) {
+        if (!active() || !inPractice(p)) return "not in the practice world";
+        String why = PracticeRules.checkLevel(level);
+        if (why != null) return why;
+        p.setLevel(level);
+        p.setExp(0f);
         return null;
     }
 

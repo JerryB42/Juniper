@@ -14,6 +14,8 @@ import vec3 from 'vec3';
 import { findOldPillars } from './addons/scaffold.js';
 import { FarmBook, makeFarm, tendFarm, findFarmSpot } from './addons/farming.js';
 import { PenBook, buildPen, breed, tame, goFishing, BreedMemory, nearby, isBaby, isTamed } from './addons/animals.js';
+import { enchantItem, useAnvil, brewPotion } from './addons/magic.js';
+import { buildPortal } from './addons/nether.js';
 
 const Vec3 = vec3.Vec3 || vec3;
 const SCAFFOLD = ['dirt', 'cobblestone'];
@@ -239,6 +241,55 @@ export const DRILLS = {
             await c.action('action:goFishing', async () => { said = await goFishing(c.agent, c.skills, { catches: 1, maxMinutes: 3, biteSeconds: 75 }); });
             const ok = /caught/.test(String(said));
             return [ok, ok ? String(said).replace(/^You fished for a while and caught /, 'caught ').split('.')[0] : 'nothing bit'];
+        }
+    },
+    enchant: {
+        real: true, what: 'enchant a stone pickaxe at an enchanting table',
+        async run(c) {
+            const o = await c.w.arena();
+            await c.w.give('enchanting_table', 1); await c.w.give('lapis_lazuli', 3); await c.w.give('stone_pickaxe', 1);
+            await c.w.xp(10);
+            await c.skills.placeBlock(c.bot, 'enchanting_table', o.x + 2, o.y, o.z);
+            let said = '';
+            await c.action('action:enchantItem', async () => { said = await enchantItem(c.agent, c.skills, 'pickaxe'); });
+            return [/You enchanted/.test(String(said)), String(said).split('.')[0].slice(0, 100)];
+        }
+    },
+    anvil: {
+        real: true, what: 'name a pickaxe at an anvil',
+        async run(c) {
+            const o = await c.w.arena();
+            await c.w.give('anvil', 1); await c.w.give('wooden_pickaxe', 1);
+            await c.w.xp(5);
+            await c.skills.placeBlock(c.bot, 'anvil', o.x + 2, o.y, o.z);
+            let said = '';
+            await c.action('action:useAnvil', async () => { said = await useAnvil(c.agent, c.skills, 'pickaxe', 'none', 'Lantern Pick'); });
+            return [/named your/.test(String(said)), String(said).slice(0, 100)];
+        }
+    },
+    brew: {
+        real: true, what: 'brew night vision potions at a brewing stand', minutes: 6,
+        async run(c) {
+            const o = await c.w.arena();
+            await c.w.fill(o.x + 5, o.y - 1, o.z - 1, o.x + 6, o.y - 1, o.z + 1, 'water');
+            await c.w.give('brewing_stand', 1); await c.w.give('glass_bottle', 3);
+            await c.w.give('nether_wart', 1); await c.w.give('golden_carrot', 1); await c.w.give('blaze_powder', 1);
+            await c.skills.placeBlock(c.bot, 'brewing_stand', o.x + 2, o.y, o.z);
+            await c.settle(400);
+            let said = '';
+            await c.action('action:brewPotion', async () => { said = await brewPotion(c.agent, c.skills, 'night vision', '', { interrupted: () => !!c.bot.interrupt_code }); });
+            const n = c.count('potion');
+            return [/You brewed/.test(String(said)) && n >= 1, `${n} potions${/You brewed/.test(String(said)) ? '' : ` (${String(said).slice(0, 80)})`}`];
+        }
+    },
+    portal: {
+        real: true, what: 'build and light a Nether portal (without going in)',
+        async run(c) {
+            await c.w.arena();
+            await c.w.give('obsidian', 10); await c.w.give('cobblestone', 4); await c.w.give('flint_and_steel', 1);
+            let said = '';
+            await c.action('action:buildNetherPortal', async () => { said = await buildPortal(c.agent, c.skills, { isProtected: () => false, interrupted: () => !!c.bot.interrupt_code }); });
+            return [/built and lit/.test(String(said)), String(said).split('.')[0].slice(0, 100)];
         }
     },
 };

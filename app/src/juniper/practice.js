@@ -90,6 +90,10 @@ export class PracticeWorld {
         await this.ticks(10);
     }
     async tp(x, y, z) { await this.step('tp', { x, y, z }); await this.ticks(8); }
+    async xp(level) {
+        await this.step('xp', { level });
+        for (let i = 0; i < 30 && (this.bot.experience?.level ?? -1) !== level; i++) await wait(100);
+    }
 }
 
 export function practicePaths() {

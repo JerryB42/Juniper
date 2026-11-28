@@ -25,9 +25,12 @@ const BLOCKS = {
     suspicious_sand: ['buried ruins', 24], suspicious_gravel: ['buried ruins', 24],
     tripwire_hook: ['jungle temple', 24], chiseled_sandstone: ['desert temple', 24],
     cobweb: ['mineshaft', 40],
+    nether_brick_fence: ['nether fortress', 64], nether_bricks: ['nether fortress', 64],
+    gilded_blackstone: ['bastion', 64], polished_blackstone_bricks: ['bastion', 64],
+    crying_obsidian: ['ruined portal', 24],
     cave_air: ['cave', 48],
 };
-const STRUCTURES = new Set(['trial chamber', 'buried ruins', 'jungle temple', 'desert temple', 'mineshaft', 'spawner', 'village']);
+const STRUCTURES = new Set(['trial chamber', 'buried ruins', 'jungle temple', 'desert temple', 'mineshaft', 'spawner', 'village', 'nether fortress', 'bastion', 'ruined portal']);
 const COMMON = new Set(['iron', 'redstone', 'lapis', 'gold', 'obsidian']); // keep fewer of these
 
 const normDim = d => String(d || 'overworld').replace(/^minecraft:/, '');
@@ -132,6 +135,7 @@ export class MapMemory {
             // a few of these turn up in builds or by chance; a real structure has many
             if (kind === 'desert temple' && list.length < 4) continue;
             if (kind === 'mineshaft' && list.length < 5) continue;
+            if ((kind === 'nether fortress' || kind === 'bastion') && list.length < 6) continue;
             // the closest block of the group stands for it
             const here = bot.entity.position;
             const best = list.reduce((a, b) => (a.distanceTo(here) <= b.distanceTo(here) ? a : b));

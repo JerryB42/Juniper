@@ -77,6 +77,9 @@ public class CoreTest {
         ok(PracticeRules.checkGive("oak_log", 8) == null && PracticeRules.checkGive("minecraft:fishing_rod", 1) == null, "everyday items ok");
         ok(PracticeRules.checkGive("diamond", 1) != null && PracticeRules.checkGive("ender_chest", 1) != null, "valuables refused");
         ok(PracticeRules.checkGive("oak_log", 0) != null && PracticeRules.checkGive("oak_log", 999) != null, "counts limited");
+        ok(PracticeRules.checkGive("enchanting_table", 1) == null && PracticeRules.checkGive("obsidian", 10) == null && PracticeRules.checkGive("nether_wart", 1) == null, "enchanting, brewing and portal items ok");
+        ok(PracticeRules.checkGive("enchanted_book", 1) != null && PracticeRules.checkGive("experience_bottle", 1) != null, "no shortcuts");
+        ok(PracticeRules.checkLevel(10) == null && PracticeRules.checkLevel(0) == null && PracticeRules.checkLevel(31) != null && PracticeRules.checkLevel(-1) != null, "xp levels limited");
         ok(PracticeRules.checkSpawn(a0, "cow", 5003, -60, 0, 2) == null, "cows ok");
         ok(PracticeRules.checkSpawn(a0, "zombie", 5003, -60, 0, 1) != null && PracticeRules.checkSpawn(a0, "wither", 5003, -60, 0, 1) != null, "monsters refused");
         ok(PracticeRules.checkSpawn(a0, "cow", 5003, -60, 0, 9) != null && PracticeRules.checkSpawn(a0, "cow", 100, 64, 0, 1) != null, "spawn limits");

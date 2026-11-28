@@ -15,6 +15,7 @@ import java.util.Set;
  *  - a fresh practice patch ("arena") far out in the practice world
  *  - a short list of everyday items, a short list of blocks inside his patch,
  *    and a few farm animals or pets inside his patch
+ *  - his XP level, 0 to 30, for enchanting and anvil drills (put back after)
  * Nothing here touches the main world, other players or the server's settings.
  */
 public final class PracticeRules {
@@ -30,12 +31,17 @@ public final class PracticeRules {
     public static final int MAX_FILL = 4096;
     public static final int MAX_GIVE = 256;
     public static final int MAX_SPAWN = 4;
+    /** XP levels a drill may set (enchanting and the anvil cost levels). */
+    public static final int MAX_LEVEL = 30;
 
     public static final Set<String> ITEMS = Set.of(
         "oak_log", "oak_planks", "stick", "crafting_table", "furnace", "raw_iron", "coal", "charcoal",
         "wooden_pickaxe", "stone_pickaxe", "wooden_axe", "wooden_shovel", "wooden_hoe", "stone_hoe",
         "wheat_seeds", "carrot", "potato", "bone_meal", "wheat", "bone", "oak_fence", "oak_fence_gate", "lead",
-        "fishing_rod", "dirt", "cobblestone", "torch", "water_bucket", "bucket", "bread", "cod", "white_bed", "chest", "oak_sapling");
+        "fishing_rod", "dirt", "cobblestone", "torch", "water_bucket", "bucket", "bread", "cod", "white_bed", "chest", "oak_sapling",
+        // enchanting, anvils, brewing and portals (Release E)
+        "enchanting_table", "lapis_lazuli", "anvil", "brewing_stand", "glass_bottle", "nether_wart", "blaze_powder",
+        "golden_carrot", "obsidian", "flint_and_steel", "golden_boots");
 
     public static final Set<String> BLOCKS = Set.of(
         "air", "stone", "cobblestone", "coal_ore", "iron_ore", "dirt", "grass_block", "sand", "water",
@@ -77,6 +83,11 @@ public final class PracticeRules {
     public static String checkGive(String item, int count) {
         if (!ITEMS.contains(name(item))) return "that item is not on the practice list";
         if (count < 1 || count > MAX_GIVE) return "count must be 1 to " + MAX_GIVE;
+        return null;
+    }
+
+    public static String checkLevel(int level) {
+        if (level < 0 || level > MAX_LEVEL) return "level must be 0 to " + MAX_LEVEL;
         return null;
     }
 
