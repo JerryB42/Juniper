@@ -6,6 +6,7 @@
 // home from the End.
 import { bestWeapon } from './fortress.js';
 import { fightMobs } from './fortress.js';
+import { holdTotem } from './late_game.js';
 import { wait, normDim, nice, count, has, item, blocksNamed, blockNamed, entitiesNamed, entityNamed, bag, gained, prop, goNear, goXZ,
     runner, str, craft, freeSpotNear, emptyContainer } from './play_util.js';
 
@@ -196,6 +197,7 @@ export async function fightDragon(agent, skills, { interrupted = () => false, sh
     if (!shoot) return 'You need your bow for the end crystals (combat has to be on).';
     const victory = () => !!blockNamed(bot, 'end_portal', 200) || !!blockNamed(bot, 'dragon_egg', 200);
     if (!entityNamed(bot, 'ender_dragon', 300) && victory()) return 'The dragon is already beaten. !leaveEnd takes you home through the exit portal.';
+    await holdTotem(bot);
     const cr = await destroyCrystals(agent, skills, { interrupted, shoot, cfg: c });
     if (interrupted()) return;
     const crystalNote = `You broke ${cr.broke} end crystal${cr.broke === 1 ? '' : 's'}${cr.cages ? ` (${cr.cages} are inside iron cages, so they will keep healing the dragon)` : ''}.`;
