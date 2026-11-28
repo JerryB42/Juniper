@@ -21,6 +21,7 @@ const suites = [
     ['fortresses, netherite and trial chambers', ['tests/addons/fortress_trials_units.mjs']],
     ['villages, librarians, golems and raids', ['tests/addons/villages_units.mjs']],
     ['the End and the dragon', ['tests/addons/end_units.mjs']],
+    ['books, music, maps, brushing and honey', ['tests/addons/home_life_units.mjs']],
     ['juniper report', ['tests/report_units.mjs']],
     ['planning brain and budget', ['tests/planning_units.mjs']],
     ['practice world runs', ['tests/practice_units.mjs']],
