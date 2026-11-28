@@ -19,6 +19,7 @@ const suites = [
     ['enchanting, brewing and the Nether', ['tests/addons/magic_nether_units.mjs']],
     ['mining and combat', ['tests/addons/mining_combat_units.mjs']],
     ['fortresses, netherite and trial chambers', ['tests/addons/fortress_trials_units.mjs']],
+    ['villages, librarians, golems and raids', ['tests/addons/villages_units.mjs']],
     ['juniper report', ['tests/report_units.mjs']],
     ['planning brain and budget', ['tests/planning_units.mjs']],
     ['practice world runs', ['tests/practice_units.mjs']],

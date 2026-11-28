@@ -140,6 +140,8 @@ export function isHuntable(mob) {
 
 export function isHostile(mob) {
     if (!mob || !mob.name) return false;
+    // Juniper leaves a zombie villager alone while he cures it
+    if ((globalThis.juniperSpared?.get?.(mob.id) || 0) > Date.now()) return false;
     return  (mob.type === 'mob' || mob.type === 'hostile') && mob.name !== 'iron_golem' && mob.name !== 'snow_golem';
 }
 

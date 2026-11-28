@@ -44,9 +44,13 @@ import { MineBook, miningCommands, MINING_HINT, DEFAULTS as MINING_DEFAULTS } fr
 import { combatCommands, installGearCheck, installShieldGuard, installWaterLanding, COMBAT_HINT, DEFAULTS as COMBAT_DEFAULTS, shootAt } from './combat.js';
 import { fortressCommands, FORTRESS_HINT, DEFAULTS as FORTRESS_DEFAULTS } from './fortress.js';
 import { trialCommands, TRIAL_HINT, DEFAULTS as TRIAL_DEFAULTS } from './trials.js';
+import { villageCommands, VILLAGE_HINT, DEFAULTS as VILLAGE_DEFAULTS } from './villages.js';
 import { startPracticeWatch } from '../practice.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+
+// add-ons that play the game; their commands all share the skills module
+const PLAY_ADDONS = ['trips', 'farming', 'animals', 'magic', 'nether', 'mining', 'combat', 'fortress', 'trials', 'villages'];
 
 const DEFAULT_CONFIG = {
     dreams: {
@@ -104,6 +108,7 @@ const DEFAULT_CONFIG = {
     combat: { ...COMBAT_DEFAULTS },
     fortress: { ...FORTRESS_DEFAULTS },
     trials: { ...TRIAL_DEFAULTS },
+    villages: { ...VILLAGE_DEFAULTS },
     // `juniper practice`: drills in the helper plugin's practice world, only when Kai starts one
     practice: { enabled: true },
     // !stay never lasts forever: he goes back to his own life after a while
@@ -391,7 +396,7 @@ export async function installJuniperAddons(root, overrides = {}) {
             for (const c of signCommands({ getBook: () => state.signs, getSkills: () => skillsMod,
                 isProtected: pos => placeGuards.some(g => g(pos)), dayLog: () => state.dayLog })) commands.__juniperAddCommand(c);
         }
-        if (cfg.trips.enabled || cfg.farming.enabled || cfg.animals.enabled || cfg.magic.enabled || cfg.nether.enabled || cfg.mining.enabled || cfg.combat.enabled || cfg.fortress.enabled || cfg.trials.enabled) {
+        if (PLAY_ADDONS.some(k => cfg[k]?.enabled)) {
             const skillsP = overrides.skills ? Promise.resolve(overrides.skills) : imp(root, 'src/agent/library/skills.js');
             let skillsMod = overrides.skills || null; skillsP.then(m => { skillsMod = m; }).catch(() => { });
             const getHome = agent => agent.juniperHome?.home || null;
@@ -412,6 +417,8 @@ export async function installJuniperAddons(root, overrides = {}) {
             if (cfg.fortress.enabled) for (const c of fortressCommands({ getSkills: () => skillsMod, getMap: () => state.map,
                 shoot: cfg.combat.enabled ? (agent, name, n) => shootAt(agent, name, n, { interrupted: () => !!agent.bot.interrupt_code }) : null, cfg: cfg.fortress })) commands.__juniperAddCommand(c);
             if (cfg.trials.enabled) for (const c of trialCommands({ getSkills: () => skillsMod, getMap: () => state.map, cfg: cfg.trials })) commands.__juniperAddCommand(c);
+            const notOnBase = pos => onFarm(pos) || placeGuards.some(g => g(pos));
+            if (cfg.villages.enabled) for (const c of villageCommands({ getSkills: () => skillsMod, isProtectedPos: notOnBase, cfg: cfg.villages })) commands.__juniperAddCommand(c);
         }
         if (cfg.people.enabled) commands.__juniperAddCommand({
             name: '!people',
@@ -718,6 +725,8 @@ function buildPromptExtra(state, cfg) {
         try { const m = state.mines.promptLine(bot.entity?.position, bot.game?.dimension); if (m) parts.push(m); } catch { }
     }
     if (state.combatStops && bot && ['bow', 'crossbow', 'shield', 'water_bucket'].some(has)) parts.push(COMBAT_HINT);
+    const near = (names, r = 32) => !!bot?.entities && Object.values(bot.entities).some(e => e?.position && names.includes(e.name) && e.position.distanceTo(bot.entity.position) <= r);
+    if (bot && cfg.villages?.enabled !== false && (near(['villager', 'zombie_villager', 'pillager', 'vindicator']) || has('iron_block') && has('carved_pumpkin'))) parts.push(VILLAGE_HINT);
     if (bot && cfg.trials?.enabled !== false && (['trial_key', 'ominous_trial_key', 'heavy_core', 'breeze_rod'].some(has) || state.map?.has?.('trial chamber', 'overworld'))) parts.push(TRIAL_HINT);
     if (state.nether && bot) {
         const inNether = String(bot.game?.dimension || '').includes('nether');
