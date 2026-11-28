@@ -237,7 +237,17 @@ export async function shootAt(agent, name, shots = 3, { interrupted = () => fals
     if (!arrows) return 'You have no arrows. Craft them from flint, sticks and feathers.';
     const target = pickTarget(bot, name);
     if (!target) return `There is no ${name || 'mob'} in range to shoot.`;
-    if (FRIENDS.has(target.name)) return `You don't shoot ${target.name.replace(/_/g, ' ')}s. They are friends.`;
+    return shootEntity(agent, target, shots, { interrupted, maxShots });
+}
+
+// The same, at one entity he already picked (an end crystal, the dragon).
+export async function shootEntity(agent, target, shots = 3, { interrupted = () => false, maxShots = DEFAULTS.maxShots, height = null } = {}) {
+    const bot = agent.bot;
+    const weapon = ['crossbow', 'bow'].find(w => count(bot, w) > 0);
+    if (!weapon) return 'You have no bow or crossbow. A bow is 3 sticks and 3 string.';
+    const arrows = ['arrow', 'spectral_arrow', 'tipped_arrow'].reduce((a, n) => a + count(bot, n), 0);
+    if (!arrows) return 'You have no arrows. Craft them from flint, sticks and feathers.';
+    if (FRIENDS.has(target.name) || target.type === 'player') return `You don't shoot ${target.name.replace(/_/g, ' ')}s. They are friends.`;
     const item = bot.inventory.items().find(i => i.name === weapon);
     await bot.equip(item, 'hand');
     const n = Math.max(1, Math.min(maxShots, Number(shots) || 1, arrows));
@@ -246,7 +256,7 @@ export async function shootAt(agent, name, shots = 3, { interrupted = () => fals
         if (!bot.entities[target.id]) break;
         const aim = async () => {
             const from = bot.entity.position.offset(0, 1.62, 0);
-            const to = target.position.offset(0, (target.height || 1.6) * 0.6, 0);
+            const to = target.position.offset(0, height ?? (target.height || 1.6) * 0.6, 0);
             const flat = Math.hypot(to.x - from.x, to.z - from.z);
             const pitch = aimPitch(flat, to.y - from.y, weapon === 'crossbow' ? { v: 3.15 } : undefined);
             if (pitch == null) return false;

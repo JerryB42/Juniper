@@ -28,9 +28,11 @@ const BLOCKS = {
     nether_brick_fence: ['nether fortress', 64], nether_bricks: ['nether fortress', 64],
     gilded_blackstone: ['bastion', 64], polished_blackstone_bricks: ['bastion', 64],
     crying_obsidian: ['ruined portal', 24],
+    end_gateway: ['end gateway', 16], purpur_block: ['end city', 64],
+    bee_nest: ['bees', 24], conduit: ['conduit', 16], beacon: ['beacon', 16], lodestone: ['lodestone', 8],
     cave_air: ['cave', 48],
 };
-const STRUCTURES = new Set(['trial chamber', 'buried ruins', 'jungle temple', 'desert temple', 'mineshaft', 'spawner', 'village', 'nether fortress', 'bastion', 'ruined portal']);
+const STRUCTURES = new Set(['trial chamber', 'buried ruins', 'jungle temple', 'desert temple', 'mineshaft', 'spawner', 'village', 'nether fortress', 'bastion', 'ruined portal', 'end city', 'stronghold']);
 const COMMON = new Set(['iron', 'redstone', 'lapis', 'gold', 'obsidian']); // keep fewer of these
 
 const normDim = d => String(d || 'overworld').replace(/^minecraft:/, '');

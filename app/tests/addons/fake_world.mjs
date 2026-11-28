@@ -20,7 +20,7 @@ export function fake({ dim = 'minecraft:overworld', inv = [], at = new Vec3(0, 6
     const bot = {
         registry: mcData, game: { dimension: dim }, health: 20, food: 20, experience: { level: 0, points: 0 },
         entity: { position: at.clone(), yaw: 0 }, entities: {}, heldItem: null,
-        inventory: { list: inv.map(i => ({ ...i })), items() { return this.list.filter(i => i.count > 0); }, emptySlotCount: () => 20, slots: [] },
+        inventory: { list: inv.map(i => ({ type: mcData.itemsByName[i.name]?.id, ...i })), items() { return this.list.filter(i => i.count > 0); }, emptySlotCount: () => 20, slots: [] },
         blockAt,
         findBlock({ matching, maxDistance = 64 }) { return this.findBlocks({ matching, maxDistance, count: 1 }).map(blockAt)[0] || null; },
         findBlocks({ matching, maxDistance = 64, count = 1 }) {

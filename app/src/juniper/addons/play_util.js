@@ -72,3 +72,28 @@ export function freeSpotNear(bot, { isProtected = () => false, radius = 3, heigh
     }
     return null;
 }
+
+// Walk to an x, z (any height), giving up after a while.
+export async function goXZ(bot, x, z, range = 3, ms = 30_000) {
+    const { default: pf } = await import('mineflayer-pathfinder');
+    try {
+        await Promise.race([
+            bot.pathfinder.goto(new pf.goals.GoalNearXZ(Math.round(x), Math.round(z), range)),
+            wait(ms).then(() => { throw new Error('slow'); }),
+        ]);
+        return true;
+    } catch { try { bot.pathfinder.stop(); } catch { } return false; }
+}
+
+// Take everything out of the container block in front of him.
+export async function emptyContainer(bot, block) {
+    const win = await bot.openContainer(block);
+    let n = 0;
+    try {
+        for (const it of win.containerItems()) {
+            if (bot.inventory.emptySlotCount() < 1) break;
+            const k = it.count; try { await win.withdraw(it.type, null, k); n += k; } catch { }
+        }
+    } finally { try { win.close(); } catch { } }
+    return n;
+}
