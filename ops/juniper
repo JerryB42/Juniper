@@ -7,6 +7,7 @@
 #   juniper restart|stop|start
 #   juniper pause|resume    stop / restart his own plans (he still talks)
 #   juniper spend           what Claude cost over the last week
+#   juniper report [HOURS]  pack his last few hours (decisions, failures, chat) into one small file to send
 #   juniper doctor          check the setup
 #   juniper discord-setup   enter the Discord bot token and Kai's Discord user id
 #   juniper plugin          put the Juniper Helper plugin into the Minecraft server (AMP)
@@ -214,6 +215,17 @@ set_paused() {
     ' "$DATA/control.json" "$1"
 }
 
+cmd_report() {
+    local hours="${1:-6}"
+    case "$hours" in ''|*[!0-9]*) die "hours must be a number, like: juniper report 6" ;; esac
+    local f
+    f="$(node "$CURRENT/app/src/juniper/report.mjs" --data "$DATA" --hours "$hours" --version "$(version_of "$CURRENT")")" || die "could not make the report"
+    if [ "$QUIET" = 1 ]; then echo "$f"; return; fi
+    echo "Report saved: $f ($(du -h "$f" | cut -f1))"
+    echo "Keys, tokens, passwords, emails and IP addresses are taken out."
+    echo "Easiest way to send it: use /report in Discord and Juniper's bot sends you the file."
+}
+
 cmd_spend() {
     js '
     let s; try { s = require(process.argv[1]) } catch { console.log("No Claude spending recorded yet."); process.exit() }
@@ -317,11 +329,12 @@ case "${1:-status}" in
     pause) set_paused 1; echo "Paused. He stops his own plans but still talks. Undo with: juniper resume" ;;
     resume) set_paused 0; echo "Resumed." ;;
     spend) cmd_spend ;;
+    report) shift; for a in "$@"; do [ "$a" = --quiet ] && QUIET=1; done; cmd_report "$(printf '%s\n' "$@" | grep -v -- --quiet | head -1)" ;;
     doctor) cmd_doctor ;;
     discord-setup) cmd_discord_setup ;;
     plugin) shift; cmd_plugin "$@" ;;
     kai-name) shift; cmd_kai_name "$@" ;;
     version) version_of "$CURRENT" ;;
-    help|-h|--help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' ;;
+    help|-h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' ;;
     *) die "unknown command '$1' (try: juniper help)" ;;
 esac

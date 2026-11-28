@@ -15,6 +15,8 @@ const suites = [
     ['stay never lasts forever', ['tests/addons/stay_test.mjs']],
     ['trips and farming', ['tests/addons/trips_farm_units.mjs']],
     ['animals, pets, horses and fishing', ['tests/addons/animals_units.mjs']],
+    ['juniper report', ['tests/report_units.mjs']],
+    ['planning brain and budget', ['tests/planning_units.mjs']],
     ['Discord service', ['../discord/test.mjs']],
 ];
 if (process.argv.includes('--e2e')) suites.push(['join a fake server and chat', ['tests/e2e_spawn.mjs']]);

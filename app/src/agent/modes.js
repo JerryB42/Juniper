@@ -121,6 +121,7 @@ const modes_list = [
             const max_stuck_time = cur_dig_block?.name === 'obsidian' ? this.max_stuck_time * 2 : this.max_stuck_time;
             if (this.stuck_time > max_stuck_time) {
                 say(agent, 'I\'m stuck!');
+                console.log(`[event] stuck at ${bot.entity.position.floored()} during ${agent.actions.currentActionLabel || 'nothing'}`);
                 this.stuck_time = 0;
                 execute(this, agent, async () => {
                     const crashTimeout = setTimeout(() => { agent.cleanKill("Got stuck and couldn't get unstuck") }, 10000);

@@ -33,6 +33,11 @@ export class Client extends EventEmitter {
 }`);
 globalThis.__sent = sent;
 process.env.JUNIPER_DATA = data;
+// a stand-in for the juniper command: "juniper report 3 --quiet" prints a report file
+const fakeCli = path.join(data, 'fake-juniper');
+writeFileSync(path.join(data, 'r.txt'), 'Juniper report\n== Summary\n');
+writeFileSync(fakeCli, `#!/bin/sh\necho "$@" > ${JSON.stringify(path.join(data, 'cli-args'))}\necho ${JSON.stringify(path.join(data, 'r.txt'))}\n`, { mode: 0o755 });
+process.env.JUNIPER_CLI = fakeCli;
 process.env.JUNIPER_DISCORD_LIB = pathToFileURL(fake).href;
 process.env.JUNIPER_TYPING_MS = '40';
 process.env.JUNIPER_DISCORD_PORT = String(29500 + Math.floor(Math.random() * 400));
@@ -53,7 +58,7 @@ const bridge = new DiscordBridge({
 bridge.start();
 await sleep(300);
 assert.equal(bridge.ready, true, 'bridge connected to the service');
-assert.deepEqual(globalThis.__cmds.map(c => c.name), ['status', 'where', 'diary', 'screenshot', 'spend', 'lessons', 'pause', 'resume', 'restart', 'update']);
+assert.deepEqual(globalThis.__cmds.map(c => c.name), ['status', 'where', 'diary', 'screenshot', 'spend', 'lessons', 'report', 'pause', 'resume', 'restart', 'update']);
 
 // Kai DMs -> Juniper -> reply on Discord
 let typing = 0;
@@ -122,7 +127,16 @@ assert.match((await cmd('lessons'))[0], /1\. break the blocks.*\n2\. light up ca
 assert.match((await cmd('lessons', KAI, { remove: 1 }))[0], /Took away: "break the blocks I placed to climb".*\n.*1\. light up caves/s);
 assert.equal(JSON.parse(readFileSync(path.join(data, 'bots', 'Junie_Lantern', 'kai_rules.json'), 'utf8')).length, 1);
 assert.match((await cmd('lessons', KAI, { remove: 5 }))[0], /no rule 5/);
-console.log('ok - slash commands (status, diary, lessons, Kai only, pause/resume)');
+// /report: the file comes back as an attachment
+const rep = await new Promise(resolve => {
+    globalThis.__fake.emit('interactionCreate', { isChatInputCommand: () => true, commandName: 'report', user: { id: KAI },
+        options: { getInteger: k => (k === 'hours' ? 3 : null) }, deferReply: async () => { }, editReply: async x => resolve(x) });
+});
+assert.match(rep.content, /last 3 hour.*taken out/);
+assert.equal(rep.files[0].name, 'r.txt');
+assert.match(String(rep.files[0].attachment), /== Summary/);
+assert.equal(readFileSync(path.join(data, 'cli-args'), 'utf8').trim(), 'report 3 --quiet');
+console.log('ok - slash commands (status, diary, lessons, report, Kai only, pause/resume)');
 
 // /update result is sent to Kai once
 writeFileSync(path.join(data, 'last-update.json'), JSON.stringify({ ok: true, notify: true, notified: false, summary: "Updated to v0.1.1. He's back in the world." }));

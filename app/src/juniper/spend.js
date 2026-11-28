@@ -21,7 +21,23 @@ export function today(now = new Date()) {
 
 export function dailyBudget() {
     const v = parseFloat(process.env.JUNIPER_DAILY_BUDGET);
-    return Number.isFinite(v) && v > 0 ? v : 3.0;
+    return Number.isFinite(v) && v > 0 ? v : 6.0;
+}
+
+// The share of the day's budget the stronger planning brain (Sonnet) may use.
+// Past it, his plans come from the everyday brain (Haiku) for the rest of the day.
+export function planningBudget() {
+    const v = parseFloat(process.env.JUNIPER_PLANNING_BUDGET);
+    const cap = Math.max(0, dailyBudget() - 1.5);
+    return Number.isFinite(v) && v >= 0 ? Math.min(v, cap) : Math.min(4.5, cap);
+}
+
+// What one kind of call (chat, planning, code, vision...) cost today.
+export function spentOn(purpose) {
+    const by = load().days[today()]?.by || {};
+    let t = 0;
+    for (const [k, v] of Object.entries(by)) if (k.startsWith(purpose + ':')) t += v;
+    return t;
 }
 
 function load() {

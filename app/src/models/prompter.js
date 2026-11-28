@@ -9,6 +9,7 @@ import { promises as fs } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { selectAPI, createModel } from './_model_map.js';
+import * as spendMeter from '../juniper/spend.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -66,6 +67,10 @@ export class Prompter {
         else {
             this.code_model = this.chat_model;
         }
+
+        // A stronger brain for his own decisions (what to do next), when nobody is waiting on an answer.
+        this.planning_model = this.profile.planning_model ? createModel(selectAPI(this.profile.planning_model)) : null;
+        this.last_plan_time = 0;
 
         if (this.profile.vision_model) {
             let vision_model_profile = selectAPI(this.profile.vision_model);
@@ -218,6 +223,17 @@ export class Prompter {
         this.last_prompt_time = Date.now();
     }
 
+    // His own decisions use the planning brain, at most every so often and
+    // within its share of the day's budget; chat with people stays fast.
+    pickConvoModel(urgent) {
+        if (!this.planning_model || urgent) return this.chat_model;
+        const gapMs = 1000 * (parseFloat(process.env.JUNIPER_PLAN_GAP_S) || 40);
+        if (Date.now() - this.last_plan_time < gapMs) return this.chat_model;
+        if (spendMeter.spentOn('planning') >= spendMeter.planningBudget()) return this.chat_model;
+        this.last_plan_time = Date.now();
+        return this.planning_model;
+    }
+
     async promptConvo(messages) {
         this.most_recent_msg_time = Date.now();
         let current_msg_time = this.most_recent_msg_time;
@@ -234,7 +250,9 @@ export class Prompter {
             let generation;
 
             try {
-                generation = await this.chat_model.sendRequest(messages, prompt);
+                const model = this.pickConvoModel(urgent);
+                generation = await model.sendRequest(messages, prompt);
+                if (model === this.planning_model && !generation) this.last_plan_time = 0;
                 if (typeof generation !== 'string') {
                     console.error('Error: Generated response is not a string', generation);
                     throw new Error('Generated response is not a string');

@@ -49,7 +49,7 @@ export class Claude {
         const spent = spend.spentToday();
         const budget = spend.dailyBudget();
         if (spent < budget) return true;
-        if (spent >= budget * 1.5) return false;
+        if (spent >= budget + 0.5) return false; // past the cap, only answers to a person, and only a little more
         const last = messages[messages.length - 1];
         return last?.role === 'user' && typeof last.content === 'string' && !last.content.startsWith('SYSTEM');
     }

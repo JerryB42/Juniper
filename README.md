@@ -76,7 +76,9 @@ Secrets (`keys.json`) live only on the server and are never in this repo.
 - `data/settings.json` overrides `app/settings.js` (server address, port, version).
 - `data/profile.local.json` overrides parts of `app/profiles/juniper.json` (models, personality).
 - `data/config.json` holds the add-on settings (dreams, bedtime, Discord, blueprints, build-idea searches, schematics, chat memory). See `app/src/juniper/addons/config.example.json`.
-- `JUNIPER_DAILY_BUDGET` (default `3`, in US dollars) caps Claude spending per day. Build-idea web searches count toward it (1 cent each, at most 12 a day).
+- `JUNIPER_DAILY_BUDGET` (default `6`, in US dollars) caps Claude spending per day. Build-idea web searches count toward it (1 cent each, at most 12 a day). Past the cap he only answers people, for at most 50 cents more.
+- His own decisions (what to do next) use Sonnet, at most once every `JUNIPER_PLAN_GAP_S` seconds (default `40`) and up to `JUNIPER_PLANNING_BUDGET` dollars a day (default `4.5`, never more than the cap minus $1.50). Chat with people and small steps use Haiku.
+- `juniper report [HOURS]` (or `/report` on Discord) packs his last few hours of decisions, actions, failures, stuck and death events and chat into one small text file, with keys, tokens, passwords, emails and IP addresses taken out.
 
 ## Tests
 

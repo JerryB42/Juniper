@@ -1,7 +1,7 @@
 // juniper-discord: Juniper's Discord link, as its own small service.
 //  - Kai's DMs (or messages in one chosen channel) wait in an inbox that
 //    Juniper reads over localhost; his replies come back the same way.
-//  - Kai-only slash commands: /status /where /diary /screenshot /spend /lessons /pause /resume /restart /update
+//  - Kai-only slash commands: /status /where /diary /screenshot /spend /lessons /report /pause /resume /restart /update
 //  - Keeps working while Juniper restarts or updates, and tells Kai when he is offline.
 // Settings come from the data folder: keys.json (DISCORD_BOT_TOKEN) and
 // config.json (discord.kaiUserId, discord.channelId).
@@ -153,6 +153,8 @@ const COMMANDS = [
     ['spend', 'What Claude cost over the last week'],
     ['lessons', 'Rules you taught Juniper (add remove: a number to take one away)',
         [{ type: 4, name: 'remove', description: 'Number of the rule to take away', required: false, min_value: 1 }]],
+    ['report', 'Get a file of his last few hours (decisions, failures, chat), keys taken out',
+        [{ type: 4, name: 'hours', description: 'How many hours back (1 to 48, default 6)', required: false, min_value: 1, max_value: 48 }]],
     ['pause', 'Pause Juniper (he stops his own plans but still talks)'],
     ['resume', 'Let Juniper carry on with his life'],
     ['restart', "Restart Juniper's program"],
@@ -193,6 +195,18 @@ async function onCommand(i) {
         }
         case 'spend': return i.reply(spendText());
         case 'lessons': return i.reply(lessonsText(i.options?.getInteger?.('remove') ?? null));
+        case 'report': {
+            await i.deferReply();
+            const hours = i.options?.getInteger?.('hours') ?? 6;
+            const r = await run(JUNIPER_CLI, ['report', String(hours), '--quiet'], 120_000);
+            const file = r.out.split('\n').map(l => l.trim()).filter(l => l.endsWith('.txt')).pop();
+            if (!r.ok || !file) return i.editReply(`Could not make the report:\n${r.out}`);
+            try {
+                const buf = readFileSync(file);
+                return i.editReply({ content: `His last ${hours} hour(s). Keys, tokens, passwords, emails and IP addresses are taken out.`,
+                    files: [{ attachment: buf, name: path.basename(file) }] });
+            } catch (e) { return i.editReply(`The report was made but I couldn't attach it: ${e.message}`); }
+        }
         case 'pause': setPaused(true); return i.reply('Paused. He will stop what he is doing and relax until you /resume.');
         case 'resume': setPaused(false); return i.reply('Resumed. He is back to his own plans.');
         case 'restart': {
