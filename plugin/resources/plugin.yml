@@ -1,0 +1,14 @@
+name: JuniperHelper
+version: '0.1.0'
+main: juniper.helper.JuniperHelper
+api-version: '1.21'
+description: Keeps Juniper (the bot) away from Kai's builds and tells him about advancements and who joins.
+commands:
+  junie:
+    description: Protect areas from Juniper and list them
+    usage: /junie protect <name> [radius] | /junie unprotect <name> | /junie areas
+    permission: juniperhelper.admin
+permissions:
+  juniperhelper.admin:
+    description: Use /junie
+    default: op

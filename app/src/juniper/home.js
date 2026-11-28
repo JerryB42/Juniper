@@ -77,6 +77,10 @@ export class HomeZone {
 const normDim = d => String(d || 'overworld').replace(/^minecraft:/, '');
 
 let patched = false;
+// Extra rules from elsewhere (the helper plugin): block => true to leave it alone,
+// pos => true to not place there.
+export const breakGuards = [];
+export const placeGuards = [];
 let activeZone = null;
 
 function patchMovements() {
@@ -87,9 +91,11 @@ function patchMovements() {
         constructor(...args) {
             super(...args);
             this.exclusionAreasPlace.push(block => (activeZone?.inside(block.position) && !activeZone.isBuilding()) ? PLACE_AVOID_WEIGHT : 0);
+            this.exclusionAreasPlace.push(block => placeGuards.some(g => g(block.position)) ? PLACE_AVOID_WEIGHT * 10 : 0);
         }
         safeToBreak(block) {
             if (activeZone?.protects(block)) return false;
+            if (breakGuards.some(g => g(block))) return false;
             return super.safeToBreak(block);
         }
     }

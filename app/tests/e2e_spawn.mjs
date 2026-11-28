@@ -67,6 +67,7 @@ writeFileSync(path.join(data, 'settings.json'), JSON.stringify({
 }));
 
 let juniper;
+let helperRegistered = false, helperLog = '', walkedToDrop = false;
 const finish = (code, msg) => {
     console.log(msg);
     try { juniper?.kill('SIGKILL'); } catch { }
@@ -80,7 +81,7 @@ server.on('playerJoin', client => {
     client.on('chat_message', p => {
         console.log(`server: chat "${p.message}" (${saidHiAt ? Date.now() - saidHiAt : '-'} ms after Kai said hi)`);
         if (!saidHiAt) finish(2, 'FAIL: he spoke in chat on his own (thoughts must stay private)');
-        if (Date.now() - saidHiAt < 1200) finish(2, 'FAIL: no typing delay');
+        if (Date.now() - saidHiAt < 400) finish(2, 'FAIL: no typing delay');
         if (p.message.includes('MISSING')) finish(2, 'FAIL: request had no prompt caching or effort');
         if (/so I'll|!chat/.test(p.message)) finish(2, `FAIL: his reasoning leaked into chat: "${p.message}"`);
         if (!p.message.includes("I'm awake")) return;
@@ -91,10 +92,43 @@ server.on('playerJoin', client => {
             if (!(day?.usd > 0)) finish(2, 'FAIL: spend meter recorded nothing');
             if (!hb.connected) finish(2, 'FAIL: heartbeat does not say connected');
             if (!existsSync(path.join(data, 'bots', 'Junie_Lantern'))) finish(2, 'FAIL: bot folder not in the data folder');
-            finish(0, `PASS: joined, spoke, spend $${day.usd.toFixed(5)} over ${day.calls} call(s), heartbeat ok`);
+            if (!walkedToDrop) finish(2, 'FAIL: he never picked up the dropped cobblestone');
+            if (!helperRegistered) finish(2, 'FAIL: he never registered the helper plugin channel');
+            if (!helperLog.includes("Kai's protected areas: base")) finish(2, 'FAIL: the helper areas did not reach him');
+            const adv = path.join(data, 'bots', 'Junie_Lantern', 'advancements.json');
+            if (!existsSync(adv) || !readFileSync(adv, 'utf8').includes('Stone Age')) finish(2, 'FAIL: his advancement was not saved');
+            finish(0, `PASS: joined, spoke, helper plugin link ok, picked up drops, spend $${day.usd.toFixed(5)} over ${day.calls} call(s), heartbeat ok`);
         }, 25_000); // heartbeat runs every 20s
     });
+    // the Juniper Helper plugin: once his program says it listens, send the areas
+    client.on('custom_payload', p => {
+        if (p.channel !== 'minecraft:register' || !String(p.data).includes('juniper:events')) return;
+        helperRegistered = true;
+        console.log('server: Juniper listens on juniper:events');
+        const send = o => client.write('custom_payload', { channel: 'juniper:events', data: Buffer.from(JSON.stringify(o)) });
+        send({ type: 'areas', areas: [{ name: 'base', dimension: 'overworld', x: 100, z: 100, radius: 20 }] });
+        send({ type: 'advancement', player: 'Junie_Lantern', key: 'minecraft:story/mine_stone' });
+    });
     client.write('login', { ...mcData.loginPacket, entityId: 1 });
+    // a stack of cobblestone lands 3 blocks away: he should walk over and pick it up
+    const drop = { x: 11.5, y: 64, z: 8.5 };
+    setTimeout(() => {
+        client.write('spawn_entity', { entityId: 77, objectUUID: '00000000-0000-0000-0000-000000000077', type: mcData.entitiesByName.item.id,
+            x: drop.x, y: drop.y, z: drop.z, pitch: 0, yaw: 0, headPitch: 0, objectData: 1, velocity: { x: 0, y: 0, z: 0 } });
+        client.write('entity_metadata', { entityId: 77, metadata: [{ key: 8, type: 'item_stack', value: { itemCount: 3, itemId: mcData.itemsByName.cobblestone.id, addedComponentCount: 0, removedComponentCount: 0, components: [], removeComponents: [] } }] });
+        console.log('server: dropped 3 cobblestone 3 blocks from him');
+    }, 6000);
+    const moved = p => {
+        if (walkedToDrop || p.x === undefined) return;
+        if (Math.hypot(p.x - drop.x, p.z - drop.z) < 1.4) {
+            walkedToDrop = true;
+            console.log('server: he walked over the cobblestone, picking it up');
+            client.write('collect', { collectedEntityId: 77, collectorEntityId: 1, pickupItemCount: 3 });
+            client.write('entity_destroy', { entityIds: [77] });
+        }
+    };
+    client.on('position', moved);
+    client.on('position_look', moved);
     const chunk = new Chunk({ minY: -64, worldHeight: 384 });
     for (let x = 0; x < 16; x++) for (let z = 0; z < 16; z++) chunk.setBlockStateId({ x, y: 63, z }, mcData.blocksByName.grass_block.defaultState);
     client.write('map_chunk', { x: 0, z: 0, heightmaps: { type: 'compound', name: '', value: {} }, chunkData: chunk.dump(), blockEntities: [], skyLightMask: [], blockLightMask: [], emptySkyLightMask: [], emptyBlockLightMask: [], skyLight: [], blockLight: [] });
@@ -112,7 +146,7 @@ server.on('listening', () => {
     juniper = spawn(process.execPath, [path.join(APP, 'main.js')], {
         env: { ...process.env, JUNIPER_DATA: data }, stdio: ['ignore', 'pipe', 'pipe'],
     });
-    const log = (d) => process.stdout.write(String(d).split('\n').filter(l => l.trim()).map(l => '  juniper| ' + l).join('\n') + '\n');
+    const log = (d) => (helperLog += String(d), process.stdout.write(String(d).split('\n').filter(l => l.trim()).map(l => '  juniper| ' + l).join('\n') + '\n'));
     juniper.stdout.on('data', log);
     juniper.stderr.on('data', log);
 });

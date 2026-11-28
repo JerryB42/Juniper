@@ -21,6 +21,8 @@ import { dataPath } from '../paths.js';
 import { trackedClient } from '../tracked_client.js';
 import { ChatBudget, humanCommands, installSocialCues, startLookingAround } from '../human.js';
 import { installHomeZone, homeCommands } from '../home.js';
+import { installServerLink } from '../server_link.js';
+import { installStuff, stuffCommands } from '../stuff.js';
 import { applySmoothMotion } from '../smooth.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -193,9 +195,9 @@ export async function installJuniperAddons(root, overrides = {}) {
                 const builder = await getBuilder(agent, state, cfg, root, getKey, overrides);
                 let report = null;
                 const res = await agent.actions.runAction('action:buildBlueprint', async () => {
-                    agent.juniperBuilding = true;
+                    agent.juniperBuilding = true; agent.bot.juniperBuilding = true;
                     try { report = await builder.build(what); }
-                    finally { agent.juniperBuilding = false; }
+                    finally { agent.juniperBuilding = false; agent.bot.juniperBuilding = false; }
                 }, { timeout: cfg.blueprints.maxMinutes });
                 if (res.timedout) return 'Building took a long time, so you paused. Your progress is saved; use !buildBlueprint with the same name to carry on.';
                 if (res.interrupted) return;
@@ -225,7 +227,7 @@ export async function installJuniperAddons(root, overrides = {}) {
 
     // 5b. Human touches (!chat, !emote) and his home (!setHome, !home)
     if (typeof commands.__juniperAddCommand === 'function') {
-        for (const cmd of [...humanCommands(), ...homeCommands()]) commands.__juniperAddCommand(cmd);
+        for (const cmd of [...humanCommands(), ...homeCommands(), ...stuffCommands()]) commands.__juniperAddCommand(cmd);
     }
 
     // 6. Start everything once the bot has spawned.
@@ -253,6 +255,8 @@ async function startAddons(agent, state, cfg, root, getKey, addedCommand, overri
         installSocialCues(agent);
         startLookingAround(agent);
         await installHomeZone(agent, botDir);
+        installServerLink(agent, botDir);
+        installStuff(agent, botDir);
     } catch (err) { console.warn('[juniper] human touches error:', err.message); }
     state.lessons = new Lessons(botDir, cfg.dreams.maxLessons);
     if (!state.dayLog) state.dayLog = new DayLog(botDir);
@@ -345,6 +349,10 @@ async function handleKaiDM(agent, state, text, release) {
 
 function buildPromptExtra(state, cfg) {
     const parts = [];
+    const serverLines = state.agent?.juniperServer?.promptLines?.() || [];
+    const chestLine = state.agent?.juniperChests?.promptLine?.(state.agent?.bot?.entity?.position);
+    if (chestLine) serverLines.push(chestLine);
+    if (serverLines.length) parts.push(serverLines.join('\n'));
     const lessons = state.lessons ? state.lessons.list() : [];
     if (lessons.length) {
         parts.push('Things you have figured out (you sort these out in your sleep, so trust them):\n' +

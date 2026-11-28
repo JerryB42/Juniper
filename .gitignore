@@ -6,3 +6,4 @@ keys.json
 app/bots/*/
 !app/bots/execTemplate.js
 !app/bots/lintTemplate.js
+plugin/build/

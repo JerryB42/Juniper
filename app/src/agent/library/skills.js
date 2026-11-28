@@ -1,3 +1,4 @@
+import { pickupDrops } from '../../juniper/stuff.js';
 import * as mc from "../../utils/mcdata.js";
 import * as world from "./world.js";
 import pf from 'mineflayer-pathfinder';
@@ -536,23 +537,9 @@ export async function pickupNearbyItems(bot) {
      * @example
      * await skills.pickupNearbyItems(bot);
      **/
-    const distance = 8;
-    const getNearestItem = bot => bot.nearestEntity(entity => entity.name === 'item' && bot.entity.position.distanceTo(entity.position) < distance);
-    let nearestItem = getNearestItem(bot);
-    let pickedUp = 0;
-    while (nearestItem) {
-        let movements = new pf.Movements(bot);
-        movements.canDig = false;
-        bot.pathfinder.setMovements(movements);
-        await goToGoal(bot, new pf.goals.GoalFollow(nearestItem, 1));
-        await new Promise(resolve => setTimeout(resolve, 200));
-        let prev = nearestItem;
-        nearestItem = getNearestItem(bot);
-        if (prev === nearestItem) {
-            break;
-        }
-        pickedUp++;
-    }
+    // Juniper: goes to each drop in turn and skips ones it can't reach,
+    // instead of giving up at the first one.
+    const pickedUp = await pickupDrops(bot, { range: 8 });
     log(bot, `Picked up ${pickedUp} items.`);
     return true;
 }
@@ -599,6 +586,8 @@ export async function breakBlockAt(bot, x, y, z) {
         }
         await bot.dig(block, true);
         log(bot, `Broke ${block.name} at x:${x.toFixed(1)}, y:${y.toFixed(1)}, z:${z.toFixed(1)}.`);
+        // Juniper: grab what it dropped before moving on, like a player would
+        if (!bot.juniperBuilding) { await new Promise(r => setTimeout(r, 300)); await pickupDrops(bot, { range: 4, perItemMs: 4000 }); }
     }
     else {
         log(bot, `Skipping block at x:${x.toFixed(1)}, y:${y.toFixed(1)}, z:${z.toFixed(1)} because it is ${block.name}.`);

@@ -25,6 +25,7 @@ juniper pause         he stops his own plans but still talks (juniper resume to 
 juniper spend         what Claude cost over the last week
 juniper doctor        check the setup
 juniper discord-setup enter the Discord bot token and Kai's Discord user id
+juniper plugin        put the Juniper Helper plugin into the Minecraft server (then restart it in AMP)
 ```
 
 On Discord, Kai can use `/status /where /diary /spend /pause /resume /restart /update`.
@@ -35,6 +36,7 @@ On Discord, Kai can use `/status /where /diary /spend /pause /resume /restart /u
 |---|---|
 | `app/` | Juniper's program (Mindcraft fork). His own parts are in `app/src/juniper/`. |
 | `discord/` | The Discord link, a small separate service so Discord keeps working while he restarts. |
+| `plugin/` | Juniper Helper, a small Paper plugin for the Minecraft server (see `plugin/README.md`). |
 | `ops/` | The installer, the `juniper` command, the watchdog and the systemd services. |
 
 On the server:

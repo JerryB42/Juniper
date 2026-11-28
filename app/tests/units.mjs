@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import { mkdtempSync } from 'node:fs';
+import vec3 from 'vec3';
 
 const data = mkdtempSync(path.join(os.tmpdir(), 'juniper-units-'));
 process.env.JUNIPER_DATA = data;
@@ -11,6 +12,8 @@ process.env.JUNIPER_DAILY_BUDGET = '1';
 const { typingDelayMs, ChatBudget, tidyChat, inDanger } = await import('../src/juniper/human.js');
 const { HomeZone } = await import('../src/juniper/home.js');
 const spend = await import('../src/juniper/spend.js');
+const { ServerLink } = await import('../src/juniper/server_link.js');
+const { describeDrops, ChestMemory, installStuff } = await import('../src/juniper/stuff.js');
 
 let passed = 0;
 const t = (name, fn) => { fn(); passed++; console.log('ok -', name); };
@@ -18,8 +21,9 @@ const t = (name, fn) => { fn(); passed++; console.log('ok -', name); };
 t('typing delay grows with length and stays human', () => {
     const short = typingDelayMs('hi', { rng: () => 0.5 });
     const long = typingDelayMs('I finished the cottage! Come look at the lantern by the door', { rng: () => 0.5 });
-    assert.ok(short >= 900 && short < 2500, `short ${short}`);
-    assert.ok(long > short && long <= 9000, `long ${long}`);
+    assert.ok(short >= 400 && short < 800, `short ${short}`);
+    assert.ok(long > short && long <= 3500, `long ${long}`);
+    assert.equal(typingDelayMs('x'.repeat(300), { rng: () => 1 }), 3500); // never more than 3.5 s
 });
 
 t('chat budget: quiet when alone, chatty in a conversation, no repeats', () => {
@@ -119,5 +123,78 @@ t('spend meter counts cost and tracks the budget', () => {
     assert.ok(spend.overBudget());
     assert.match(spend.today(new Date('2026-11-28T16:00:00Z')), /2026-11-29/); // Tokyo is UTC+9
 });
+
+t('helper plugin: protected areas, blocked spots, advancements', () => {
+    let dim = 'overworld';
+    const link = new ServerLink(data, { getDimension: () => dim, getName: () => 'Junie_Lantern' });
+    const b = (x, y, z, name = 'stone') => ({ name, position: { x, y, z } });
+    assert.equal(link.whyNotBreak(b(100, 60, 100)), null);       // nothing known yet
+    assert.equal(link.handle({ type: 'areas', areas: [{ name: 'base', dimension: 'overworld', x: 100, z: 100, radius: 20 }] }), null);
+    assert.match(link.whyNotBreak(b(110, 10, 105)), /protected area "base"/);
+    assert.equal(link.whyNotBreak(b(130, 64, 100)), null);
+    assert.match(link.whyNotPlace({ x: 99.5, y: 64, z: 101.2 }), /Build outside it/);
+    dim = 'the_nether';
+    assert.equal(link.whyNotBreak(b(110, 64, 105)), null);       // areas are per dimension
+    dim = 'overworld';
+    assert.match(link.handle({ type: 'blocked', reason: 'kai_build', dimension: 'overworld', x: 5, y: 64, z: 5, block: 'oak_planks' }), /oak planks at 5, 64, 5 is part of something Kai built/);
+    assert.equal(link.handle({ type: 'blocked', reason: 'kai_build', dimension: 'overworld', x: 5, y: 64, z: 5, block: 'oak_planks' }), null); // said once
+    assert.match(link.whyNotBreak(b(5, 64, 5, 'oak_planks')), /Kai built/);
+    assert.equal(link.handle({ type: 'advancement', player: 'Junie_Lantern', key: 'minecraft:story/mine_diamond' }), 'You earned the advancement "Diamonds!"!');
+    assert.equal(link.handle({ type: 'advancement', player: 'Hapry', key: 'minecraft:nether/some_new_one' }), 'Hapry just earned the advancement "Some new one".');
+    assert.equal(link.handle({ type: 'join', player: 'Hapry' }), 'Hapry joined the game.');
+    assert.match(link.promptLines().join(' '), /"base" 20 blocks around 100, 100.*Diamonds!/s);
+    assert.equal(new ServerLink(data).earned.length, 1);         // saved for later
+    assert.equal(link.handle('junk'), null);
+});
+
+t('he sees items on the ground', () => {
+    const { Vec3 } = vec3;
+    const drop = (id, name, count, x) => ({ id, name: 'item', position: new Vec3(x, 64, 0), getDroppedItem: () => ({ name, count }) });
+    const bot = { entity: { position: new Vec3(0, 64, 0) }, entities: {
+        1: drop(1, 'cobblestone', 3, 2), 2: drop(2, 'cobblestone', 5, 6), 3: drop(3, 'oak_log', 1, 9),
+        4: { id: 4, name: 'cow', position: new Vec3(1, 64, 0) }, 5: drop(5, 'diamond', 1, 40) } };
+    assert.equal(describeDrops(bot), '\n- items on the ground: 8 cobblestone (2 blocks away), 1 oak_log (9 blocks away). Use !pickupItems to collect them.');
+    assert.equal(describeDrops({ entity: bot.entity, entities: {} }), '');
+});
+
+t('he remembers what is in his chests', () => {
+    let dim = 'overworld';
+    const file = path.join(data, 'chests.json');
+    const m = new ChestMemory(file, { getDimension: () => dim });
+    const chest = { name: 'chest', position: { x: 10.2, y: 64, z: -3.7 } };
+    m.record(chest, [{ name: 'cobblestone', count: 64 }, { name: 'cobblestone', count: 12 }, { name: 'torch', count: 9 }]);
+    m.record({ name: 'barrel', position: { x: 50, y: 64, z: 50 } }, []);
+    const here = { x: 0, y: 64, z: 0 };
+    assert.equal(m.promptLine(here), 'What is in your chests (as of when you last opened them): chest at 10, 64, -4 (11 blocks away): 76 cobblestone, 9 torch; barrel at 50, 64, 50 (71 blocks away): empty.');
+    assert.equal(m.find('torch')[0].count, 9);
+    dim = 'the_nether';
+    assert.equal(m.promptLine(here), '');                       // per dimension
+    dim = 'overworld';
+    assert.equal(new ChestMemory(file).list().length, 2);       // saved
+    assert.ok(m.forget({ x: 50, y: 64, z: 50 }));
+    assert.equal(m.list().length, 1);
+});
+
+await (async () => {
+    // opening a chest records it, closing records it again (after he put things in)
+    const { EventEmitter } = await import('node:events');
+    const bot = new EventEmitter();
+    bot.game = { dimension: 'overworld' };
+    const win = new EventEmitter();
+    let items = [{ name: 'oak_log', count: 4 }];
+    win.containerItems = () => items;
+    bot.openContainer = async () => win;
+    const agent = { bot };
+    installStuff(agent, path.join(data, 'stuffbot'));
+    const chest = { name: 'trapped_chest', position: { x: 1, y: 2, z: 3 } };
+    await bot.openChest(chest);
+    assert.match(agent.juniperChests.promptLine(), /4 oak_log/);
+    items = [{ name: 'oak_log', count: 4 }, { name: 'cobblestone', count: 40 }];
+    win.emit('close');
+    assert.match(agent.juniperChests.promptLine(), /40 cobblestone, 4 oak_log/);
+    bot.emit('blockUpdate', chest, { name: 'air', position: chest.position });  // chest broken
+    assert.equal(agent.juniperChests.list().length, 0);
+    passed++; console.log('ok - opening and closing a chest updates his memory, breaking it forgets');
+})();
 
 console.log(`\n${passed} passed`);

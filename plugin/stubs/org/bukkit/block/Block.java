@@ -1,0 +1,2 @@
+package org.bukkit.block;
+public interface Block { int getX(); int getY(); int getZ(); org.bukkit.World getWorld(); org.bukkit.Material getType(); }

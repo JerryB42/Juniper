@@ -1,3 +1,4 @@
+import { describeDrops } from '../../juniper/stuff.js';
 import * as world from '../library/world.js';
 import * as mc from '../../utils/mcdata.js';
 import { getCommandDocs } from './index.js';
@@ -206,6 +207,7 @@ export const queryList = [
                 }
             }
             
+            res += describeDrops(bot); // Juniper: he can see items on the ground
             if (res == 'NEARBY_ENTITIES') {
                 res += ': none';
             }

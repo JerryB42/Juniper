@@ -192,7 +192,7 @@ const modes_list = [
         on: true,
         active: false,
 
-        wait: 2, // number of seconds to wait after noticing an item to pick it up
+        wait: 0.6, // Juniper: was 2 s; drops are picked up quickly, like a player
         prev_item: null,
         noticed_at: -1,
         update: async function (agent) {

@@ -74,8 +74,12 @@ export class History {
             while (this.turns.length > 0 && this.turns[0].role === 'assistant')
                 chunk.push(this.turns.shift()); // remove until turns starts with system/user message
 
-            await this.summarizeMemories(chunk);
-            await this.appendFullHistory(chunk);
+            // Juniper: summarize in the background so a reply never waits for it
+            // (it used to add a whole extra Claude call before every ~10th reply).
+            this.summarizing = (this.summarizing || Promise.resolve())
+                .then(() => this.summarizeMemories(chunk))
+                .then(() => this.appendFullHistory(chunk))
+                .catch(err => console.error('memory summary failed:', err.message));
         }
     }
 

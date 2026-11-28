@@ -9,6 +9,7 @@
 #   juniper spend           what Claude cost over the last week
 #   juniper doctor          check the setup
 #   juniper discord-setup   enter the Discord bot token and Kai's Discord user id
+#   juniper plugin          put the Juniper Helper plugin into the Minecraft server (AMP)
 set -euo pipefail
 
 BASE="${JUNIPER_BASE:-/srv/juniper}"
@@ -252,6 +253,40 @@ cmd_discord_setup() {
     echo "Saved. Discord restarts now; DM the bot in a minute to say hi."
 }
 
+# Copies the Juniper Helper plugin into the AMP Minecraft server's plugins folder.
+# It only takes effect after the server restarts (done by Kai in AMP).
+cmd_plugin() {
+    need_root
+    local jar="$CURRENT/plugin/dist/JuniperHelper.jar"
+    [ -f "$jar" ] || die "this version has no plugin yet. Run: juniper update"
+    local amp="${JUNIPER_AMP_DIR:-/home/amp/.ampdata/instances}"
+    local servers=() dir
+    if [ $# -gt 0 ]; then
+        dir="$1"
+        [ -f "$dir/server.properties" ] || dir="$amp/$1/Minecraft"
+        [ -f "$dir/server.properties" ] || die "no Minecraft server found at '$1'"
+        servers=("$dir")
+    else
+        while IFS= read -r f; do servers+=("$(dirname "$f")"); done < <(find "$amp" -maxdepth 3 -path '*/Minecraft/server.properties' 2>/dev/null | sort)
+    fi
+    if [ ${#servers[@]} -eq 0 ]; then
+        die "couldn't find the AMP Minecraft server under $amp. Upload $jar into the server's plugins folder with AMP's File Manager instead."
+    fi
+    if [ ${#servers[@]} -gt 1 ]; then
+        echo "I found more than one Minecraft server. Run this again with the one you mean:"
+        for d in "${servers[@]}"; do echo "  juniper plugin \"$(basename "$(dirname "$d")")\""; done
+        exit 1
+    fi
+    dir="${servers[0]}"
+    local owner; owner="$(stat -c '%U:%G' "$dir/server.properties")"
+    mkdir -p "$dir/plugins"
+    install -m 644 "$jar" "$dir/plugins/JuniperHelper.jar"
+    chown "$owner" "$dir/plugins" "$dir/plugins/JuniperHelper.jar" 2>/dev/null || true
+    echo "Put JuniperHelper.jar into $dir/plugins"
+    echo "Now restart the server in AMP (Juniper's Home, Restart) so it loads."
+    echo "Then, standing in your base in game: /junie protect base 32"
+}
+
 case "${1:-status}" in
     status) cmd_status ;;
     logs) shift; cmd_logs "$@" ;;
@@ -265,7 +300,8 @@ case "${1:-status}" in
     spend) cmd_spend ;;
     doctor) cmd_doctor ;;
     discord-setup) cmd_discord_setup ;;
+    plugin) shift; cmd_plugin "$@" ;;
     version) version_of "$CURRENT" ;;
-    help|-h|--help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' ;;
+    help|-h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' ;;
     *) die "unknown command '$1' (try: juniper help)" ;;
 esac

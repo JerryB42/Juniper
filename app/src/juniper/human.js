@@ -17,10 +17,12 @@ const rand = (a, b) => a + Math.random() * (b - a);
 
 export function typingDelayMs(text, { rng = Math.random } = {}) {
     const chars = String(text || '').length;
-    // a casual player: about 5 to 7 characters a second, plus a moment to think
-    const think = 500 + rng() * 900;
-    const perChar = 140 + rng() * 60;
-    return Math.round(Math.min(9000, Math.max(900, think + chars * perChar)));
+    // a quick typer: about 13 to 17 characters a second, plus a short beat to
+    // think, capped so even a long line goes out within a few seconds
+    // (Kai: "make him chat a bit faster")
+    const think = 200 + rng() * 300;
+    const perChar = 60 + rng() * 15;
+    return Math.round(Math.min(3500, Math.max(400, think + chars * perChar)));
 }
 
 export function inDanger(bot, startHealth) {
