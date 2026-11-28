@@ -29,7 +29,7 @@ juniper plugin        put the Juniper Helper plugin into the Minecraft server (t
 juniper kai-name NAME tell him your Minecraft name, so game-chat Kai and Discord Kai are one person to him
 ```
 
-On Discord, Kai can use `/status /where /diary /spend /lessons /pause /resume /restart /update`. `/lessons` lists the rules you taught him, and `/lessons remove: 2` takes rule 2 away.
+On Discord, Kai can use `/status /where /diary /screenshot /spend /lessons /pause /resume /restart /update`. `/screenshot` (or just asking him for a picture, on Discord or in game) gets a picture of what he sees, sent to your Discord with a caption from him; up to 20 a day. `/lessons` lists the rules you taught him, and `/lessons remove: 2` takes rule 2 away.
 
 ## Schematics
 

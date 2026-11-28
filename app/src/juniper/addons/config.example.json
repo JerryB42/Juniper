@@ -85,5 +85,10 @@
   "signs": {
     "enabled": true,
     "perDay": 6
+  },
+  "screenshots": {
+    "enabled": true,
+    "perDay": 20,
+    "minSecondsApart": 20
   }
 }

@@ -34,6 +34,7 @@ import { GoalLadder } from './goal_ladder.js';
 import { KaiRules, ruleCommands, TEACH_HINT, DEFAULTS as RULE_DEFAULTS } from './kai_rules.js';
 import { ScaffoldTracker, installScaffoldCleanup, scaffoldCommand, DEFAULTS as SCAFFOLD_DEFAULTS } from './scaffold.js';
 import { SignBook, signCommands, SIGN_HINT, DEFAULTS as SIGN_DEFAULTS } from './signs.js';
+import { screenshotCommand, SCREENSHOT_HINT, DEFAULTS as SCREENSHOT_DEFAULTS } from './screenshot.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -81,7 +82,8 @@ const DEFAULT_CONFIG = {
     failures: { enabled: true },
     rules: { ...RULE_DEFAULTS },
     scaffold: { ...SCAFFOLD_DEFAULTS },
-    signs: { ...SIGN_DEFAULTS }
+    signs: { ...SIGN_DEFAULTS },
+    screenshots: { ...SCREENSHOT_DEFAULTS }
 };
 
 export function loadConfig(file = dataPath('config.json')) {
@@ -316,6 +318,8 @@ export async function installJuniperAddons(root, overrides = {}) {
             perform: async function () { return state.skillLib ? state.skillLib.listText() : 'Your skill library is empty.'; }
         });
         if (cfg.rules.enabled) for (const c of ruleCommands(() => state.rules, () => state.people, () => state.dayLog)) commands.__juniperAddCommand(c);
+        if (cfg.discord.enabled && cfg.screenshots.enabled) commands.__juniperAddCommand(screenshotCommand({
+            getBridge: () => state.bridge, getPeople: () => state.people, cfg: cfg.screenshots }));
         if (cfg.scaffold.enabled) commands.__juniperAddCommand(scaffoldCommand(() => state.scaffoldRun, () => state.scaffold));
         if (cfg.signs.enabled) {
             const skillsP = overrides.skills ? Promise.resolve(overrides.skills) : imp(root, 'src/agent/library/skills.js');
@@ -581,6 +585,7 @@ function buildPromptExtra(state, cfg) {
     }
     if (state.bridge?.ready && state.discordCommand) {
         parts.push(`Kai can also talk to you on Discord. Messages from "${DISCORD_SOURCE}" come from there, and your plain replies to them go back to him on Discord. When Kai writes to you there, always answer him in words first, even if you also use a command. Your other thoughts and updates stay in the game. To reach Kai yourself, use !messageKai("..."). Do it whenever you want, when something matters to you. Keep Discord messages short.`);
+        if (cfg.screenshots.enabled) parts.push(SCREENSHOT_HINT);
     }
     if (state.blueprintCommands) {
         parts.push('Building: for any real build, use !buildBlueprint("what you want") instead of writing code with !newAction. It plans the build properly first (looking at real builds for ideas when it can), then places every block from the plan and fixes mistakes, so it comes out the way you imagined. You choose what to build. If it says you need materials, gather them and use the same name again. Use !blueprints to see your saved designs.');

@@ -53,7 +53,7 @@ const bridge = new DiscordBridge({
 bridge.start();
 await sleep(300);
 assert.equal(bridge.ready, true, 'bridge connected to the service');
-assert.deepEqual(globalThis.__cmds.map(c => c.name), ['status', 'where', 'diary', 'spend', 'lessons', 'pause', 'resume', 'restart', 'update']);
+assert.deepEqual(globalThis.__cmds.map(c => c.name), ['status', 'where', 'diary', 'screenshot', 'spend', 'lessons', 'pause', 'resume', 'restart', 'update']);
 
 // Kai DMs -> Juniper -> reply on Discord
 let typing = 0;
@@ -79,10 +79,27 @@ assert.deepEqual(heard, ['hi Juniper']);
 assert.ok(sent.includes('you said: hi Juniper'), JSON.stringify(sent));
 console.log('ok - DM reaches Juniper once and his reply goes back');
 
+const cmd0 = (name, user = KAI) => new Promise(resolve => {
+    globalThis.__fake.emit('interactionCreate', { isChatInputCommand: () => true, commandName: name, user: { id: user },
+        options: { getInteger: () => null }, reply: async x => resolve([typeof x === 'string' ? x : x.content]) });
+});
 // !messageKai
 assert.equal(await bridge.sendFromJuniper('I finished the cottage!'), 'Sent to Kai on Discord.');
 assert.equal(await bridge.sendFromJuniper('I finished the cottage!'), 'You already sent Kai that exact message a moment ago, so it was not sent again.');
 console.log('ok - !messageKai sends once, no repeats');
+
+// pictures: /screenshot asks Juniper, and his picture reaches Kai
+heard.length = 0; sent.length = 0;
+assert.match((await cmd0('screenshot'))[0], /Asked him/);
+await sleep(300);
+assert.match(heard[0], /\/screenshot.*picture of what you see/);
+assert.equal(await bridge.sendImage('my cottage at dusk!', Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2])), true);
+const pic = sent.find(x => typeof x === 'object' && x.files);
+assert.equal(pic.content, 'my cottage at dusk!');
+assert.deepEqual([...pic.files[0].attachment].slice(0, 2), [0xff, 0xd8]);
+assert.match(await bridge.sendImage('x', Buffer.from('not a picture')), /did not reach Kai.*not a picture/);
+sent.length = 0;
+console.log('ok - /screenshot and pictures reach Kai');
 
 // slash commands
 const cmd = (name, user = KAI, opts = {}) => new Promise(resolve => {

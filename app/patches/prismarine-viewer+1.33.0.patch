@@ -11,3 +11,59 @@ index 8945452..dab25be 100644
  
      this.mesh = new THREE.Object3D()
      for (const [name, jsonModel] of Object.entries(e.geometry)) {
+diff --git a/node_modules/prismarine-viewer/viewer/lib/viewer.js b/node_modules/prismarine-viewer/viewer/lib/viewer.js
+index db02d90..2fd6040 100644
+--- a/node_modules/prismarine-viewer/viewer/lib/viewer.js
++++ b/node_modules/prismarine-viewer/viewer/lib/viewer.js
+@@ -38,6 +38,10 @@ class Viewer {
+   }
+ 
+   setVersion (version) {
++    // Juniper: the textures come from the newest version the viewer knows,
++    // but the world data is read with the server's own version, so newer
++    // block ids do not turn into the wrong blocks.
++    const dataVersion = version
+     version = getVersion(version)
+     if (version === null) {
+       const msg = `${version} is not supported`
+@@ -47,7 +51,7 @@ class Viewer {
+     }
+     console.log('Using version: ' + version)
+     this.version = version
+-    this.world.setVersion(version)
++    this.world.setVersion(version, dataVersion)
+     this.entities.clear()
+     this.primitives.clear()
+     return true
+diff --git a/node_modules/prismarine-viewer/viewer/lib/worker.js b/node_modules/prismarine-viewer/viewer/lib/worker.js
+index b743167..b1dcf88 100644
+--- a/node_modules/prismarine-viewer/viewer/lib/worker.js
++++ b/node_modules/prismarine-viewer/viewer/lib/worker.js
+@@ -41,7 +41,7 @@ function setSectionDirty (pos, value = true) {
+ 
+ self.onmessage = ({ data }) => {
+   if (data.type === 'version') {
+-    world = new World(data.version)
++    world = new World(data.dataVersion || data.version)
+   } else if (data.type === 'blockStates') {
+     blocksStates = data.json
+   } else if (data.type === 'dirty') {
+diff --git a/node_modules/prismarine-viewer/viewer/lib/worldrenderer.js b/node_modules/prismarine-viewer/viewer/lib/worldrenderer.js
+index 744224a..6a2ca5e 100644
+--- a/node_modules/prismarine-viewer/viewer/lib/worldrenderer.js
++++ b/node_modules/prismarine-viewer/viewer/lib/worldrenderer.js
+@@ -75,12 +75,12 @@ class WorldRenderer {
+     }
+   }
+ 
+-  setVersion (version) {
++  setVersion (version, dataVersion = version) {
+     this.version = version
+     this.resetWorld()
+     this.active = true
+     for (const worker of this.workers) {
+-      worker.postMessage({ type: 'version', version })
++      worker.postMessage({ type: 'version', version, dataVersion })
+     }
+ 
+     this.updateTexturesData()

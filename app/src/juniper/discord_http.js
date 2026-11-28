@@ -54,6 +54,18 @@ export class DiscordHttpLink extends EventEmitter {
         }
     }
 
+    // A picture for Kai (JPEG or PNG buffer). Resolves { ok, error }.
+    async sendImage(caption, buf) {
+        try {
+            const r = await this.fetch(`${this.base}/send-image`, {
+                method: 'POST', headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ caption, image: Buffer.from(buf).toString('base64') }), signal: AbortSignal.timeout(40_000),
+            });
+            const j = await r.json().catch(() => ({}));
+            return { ok: !!j.ok, error: j.error };
+        } catch (err) { return { ok: false, error: err.message }; }
+    }
+
     async deliver({ id, text }) {
         try {
             const r = await this.fetch(`${this.base}/send`, {

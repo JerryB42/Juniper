@@ -14,6 +14,7 @@ const { Vec3 } = vec3;
 const { KaiRules, ruleCommands } = await import('../../src/juniper/addons/kai_rules.js');
 const { ScaffoldTracker, installScaffoldCleanup, scaffoldCommand } = await import('../../src/juniper/addons/scaffold.js');
 const { SignBook, signLines, signCommands } = await import('../../src/juniper/addons/signs.js');
+const { screenshotCommand, takePicture } = await import('../../src/juniper/addons/screenshot.js');
 
 let n = 0;
 const t = async (name, fn) => { await fn(); n++; console.log('ok -', name); };
@@ -162,6 +163,37 @@ await t('signs: he places one and writes on it, a few a day, never on protected 
     bot.inventory = { items: () => [] };
     book.cfg.perDay = 9;
     assert.match(await place.perform(agent, 'x'), /no sign.*oak_sign/s);
+});
+
+// ---------------------------------------------------------------- pictures for Kai
+await t('screenshot: only for Kai, sent to Discord, not too often', async () => {
+    let clock = Date.parse('2026-11-28T06:00:00Z');
+    const people = { lastHeard: { person: 'Hapry', at: clock, via: 'game' } };
+    const got = [];
+    const bridge = { ready: true, sendImage: async (cap, buf) => { got.push([cap, buf.length]); return true; } };
+    const cmd = screenshotCommand({ getBridge: () => bridge, getPeople: () => people, cfg: { perDay: 2, minSecondsApart: 20 },
+        take: async () => Buffer.from([0xff, 0xd8, 1, 2, 3]), now: () => clock });
+    assert.match(await cmd.perform({}, 'hi'), /only for Kai/);
+    people.lastHeard = { person: 'Kai', at: clock, via: 'discord' };
+    assert.equal(await cmd.perform({}, 'my cottage!'), 'Sent Kai the picture on Discord.');
+    assert.deepEqual(got[0], ['my cottage!', 5]);
+    assert.match(await cmd.perform({}, 'again'), /Wait a little/);
+    clock += 30_000; people.lastHeard.at = clock;
+    assert.match(await cmd.perform({}, 'two'), /Sent/);
+    clock += 30_000; people.lastHeard.at = clock;
+    assert.match(await cmd.perform({}, 'three'), /already sent Kai 2 pictures today/);
+    bridge.ready = false;
+    assert.match(await cmd.perform({}, 'x'), /not connected/);
+});
+
+await t('screenshot: the picture comes from his camera and the file is cleaned up', async () => {
+    const fp = path.join(data, 'shots') + '/';
+    const { mkdirSync, existsSync } = await import('node:fs');
+    mkdirSync(fp, { recursive: true });
+    const camera = { capture: async () => { writeFileSync(fp + 'shot1.jpg', Buffer.from([0xff, 0xd8, 9])); return 'shot1'; } };
+    const buf = await takePicture({ name: 'J', vision_interpreter: { camera, fp } });
+    assert.deepEqual([...buf], [0xff, 0xd8, 9]);
+    assert.equal(existsSync(fp + 'shot1.jpg'), false);
 });
 
 console.log(`\nALL ${n} TEACHING TESTS OK`);

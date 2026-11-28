@@ -17,7 +17,7 @@ export class Camera extends EventEmitter {
         super();
         this.bot = bot;
         this.fp = fp;
-        this.viewDistance = 12;
+        this.viewDistance = 6; // Juniper: about 96 blocks, plenty for a picture and much lighter on memory
         this.width = 800;
         this.height = 512;
         this.canvas = createCanvas(this.width, this.height);
@@ -44,6 +44,9 @@ export class Camera extends EventEmitter {
         const center = new Vec3(this.bot.entity.position.x, this.bot.entity.position.y+this.bot.entity.height, this.bot.entity.position.z);
         this.viewer.camera.position.set(center.x, center.y, center.z);
         await this.worldView.updatePosition(center);
+        // Juniper: let the blocks around him finish drawing first (at most 8 s),
+        // or a picture right after he moved comes out as just sky.
+        await Promise.race([this.viewer.waitForChunksToRender(), new Promise(r => setTimeout(r, 8000))]);
         this.viewer.setFirstPersonCamera(this.bot.entity.position, this.bot.entity.yaw, this.bot.entity.pitch);
         this.viewer.update();
         this.renderer.render(this.viewer.scene, this.viewer.camera);

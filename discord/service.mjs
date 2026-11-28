@@ -1,7 +1,7 @@
 // juniper-discord: Juniper's Discord link, as its own small service.
 //  - Kai's DMs (or messages in one chosen channel) wait in an inbox that
 //    Juniper reads over localhost; his replies come back the same way.
-//  - Kai-only slash commands: /status /where /diary /spend /lessons /pause /resume /restart /update
+//  - Kai-only slash commands: /status /where /diary /screenshot /spend /lessons /pause /resume /restart /update
 //  - Keeps working while Juniper restarts or updates, and tells Kai when he is offline.
 // Settings come from the data folder: keys.json (DISCORD_BOT_TOKEN) and
 // config.json (discord.kaiUserId, discord.channelId).
@@ -117,6 +117,13 @@ async function target() {
     return await user.createDM();
 }
 
+async function sendImageToKai(caption, buf) {
+    if (!ready) throw new Error('not connected to Discord');
+    stopTyping();
+    const ch = await target();
+    await ch.send({ content: String(caption || '').slice(0, 1900), files: [{ attachment: buf, name: 'juniper.jpg' }] });
+}
+
 async function sendToKai(text) {
     if (!ready) throw new Error('not connected to Discord');
     stopTyping();
@@ -142,6 +149,7 @@ const COMMANDS = [
     ['status', 'How Juniper is doing right now'],
     ['where', 'Where Juniper is in the world'],
     ['diary', "Juniper's latest dream diary entry"],
+    ['screenshot', 'Ask Juniper for a picture of what he sees'],
     ['spend', 'What Claude cost over the last week'],
     ['lessons', 'Rules you taught Juniper (add remove: a number to take one away)',
         [{ type: 4, name: 'remove', description: 'Number of the rule to take away', required: false, min_value: 1 }]],
@@ -178,6 +186,11 @@ async function onCommand(i) {
             return i.reply(hb?.position ? `He's at ${hb.position.x}, ${hb.position.y}, ${hb.position.z}.` : "I can't tell right now.");
         }
         case 'diary': return i.reply(lastDiaryEntry());
+        case 'screenshot': {
+            if (!juniperOnline()) return i.reply("Juniper isn't in the world right now, so he can't take a picture.");
+            pushInbox('(Kai used /screenshot on Discord) Can you send me a picture of what you see right now?');
+            return i.reply("Asked him. He'll send it here in a moment.");
+        }
         case 'spend': return i.reply(spendText());
         case 'lessons': return i.reply(lessonsText(i.options?.getInteger?.('remove') ?? null));
         case 'pause': setPaused(true); return i.reply('Paused. He will stop what he is doing and relax until you /resume.');
@@ -282,6 +295,22 @@ const server = http.createServer((req, res) => {
                 const { text } = JSON.parse(body || '{}');
                 if (!text || typeof text !== 'string') return json(400, { ok: false, error: 'no text' });
                 await sendToKai(text);
+                json(200, { ok: true });
+            } catch (err) { json(200, { ok: false, error: err.message }); }
+        });
+        return;
+    }
+    if (req.method === 'POST' && url.pathname === '/send-image') {
+        const chunks = []; let size = 0;
+        req.on('data', c => { size += c.length; if (size > 12_000_000) req.destroy(); else chunks.push(c); });
+        req.on('end', async () => {
+            try {
+                const { caption = '', image } = JSON.parse(Buffer.concat(chunks).toString() || '{}');
+                const buf = Buffer.from(String(image || ''), 'base64');
+                // a JPEG or PNG, nothing else
+                const jpeg = buf[0] === 0xff && buf[1] === 0xd8, png = buf[0] === 0x89 && buf[1] === 0x50;
+                if (!buf.length || !(jpeg || png)) return json(400, { ok: false, error: 'not a picture' });
+                await sendImageToKai(caption, buf);
                 json(200, { ok: true });
             } catch (err) { json(200, { ok: false, error: err.message }); }
         });

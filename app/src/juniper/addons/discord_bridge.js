@@ -127,6 +127,14 @@ export class DiscordBridge {
         if (sent !== true) console.warn('[juniper]', sent);
     }
 
+    // A picture for Kai. Returns true or a line for his history.
+    async sendImage(caption, buf) {
+        if (!this.ready || !this.worker) return 'Discord is not connected right now, so Kai did not get the picture.';
+        if (typeof this.worker.sendImage !== 'function') return 'Pictures cannot be sent on this Discord link.';
+        const r = await this.worker.sendImage(cleanForDiscord(caption || ''), buf);
+        return r.ok ? true : `The picture did not reach Kai${r.error ? ` (${r.error})` : ''}.`;
+    }
+
     send(text) {
         if (!this.ready || !this.worker) return Promise.resolve('Discord is not connected right now, so Kai did not get that.');
         const now = Date.now();

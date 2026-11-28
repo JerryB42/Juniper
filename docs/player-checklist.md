@@ -23,6 +23,7 @@ Minecraft Java 1.21.6, survival. The list follows the game's advancements (Story
 | Signs with his own words | ✅ `!placeSign` | B |
 | Clean up blocks he placed to climb or cross gaps | ✅ automatic, `!cleanUpScaffold` | B |
 | Learn rules Kai teaches him | ✅ `!learnRule`, `/lessons` | B |
+| Take a picture and send it to Kai | ✅ `!sendScreenshot`, `/screenshot` | B |
 
 ## Building
 
