@@ -36,13 +36,15 @@ const reply = (body) => {
     return all.includes('waiting for your answer') ? LEAKY : '!savedPlaces';
 };
 
-let apiCalls = 0;
+let apiCalls = 0, hiAt = 0, firstChatCallMs = null, splitOk = false;
 const api = http.createServer((req, res) => {
     let body = '';
     req.on('data', c => body += c);
     req.on('end', () => {
         apiCalls++;
         const parsed = JSON.parse(body || '{}');
+        if (Array.isArray(parsed.system) && parsed.system[0]?.cache_control?.type === 'ephemeral' && /COMMAND|![a-z]/i.test(parsed.system[0].text)) splitOk = true;
+        if (hiAt && firstChatCallMs === null) { firstChatCallMs = Date.now() - hiAt; console.log(`api: first call after Kai said hi came ${firstChatCallMs} ms later`); }
         const ok = parsed.cache_control?.type === 'ephemeral' && parsed.output_config?.effort;
         res.setHeader('content-type', 'application/json');
         res.end(JSON.stringify({
@@ -81,10 +83,14 @@ server.on('playerJoin', client => {
     client.on('chat_message', p => {
         console.log(`server: chat "${p.message}" (${saidHiAt ? Date.now() - saidHiAt : '-'} ms after Kai said hi)`);
         if (!saidHiAt) finish(2, 'FAIL: he spoke in chat on his own (thoughts must stay private)');
-        if (Date.now() - saidHiAt < 400) finish(2, 'FAIL: no typing delay');
+        if (Date.now() - saidHiAt < 60) finish(2, 'FAIL: no typing beat at all');
         if (p.message.includes('MISSING')) finish(2, 'FAIL: request had no prompt caching or effort');
         if (/so I'll|!chat/.test(p.message)) finish(2, `FAIL: his reasoning leaked into chat: "${p.message}"`);
         if (!p.message.includes("I'm awake")) return;
+        // With an instant fake model, everything on top (two turns here, as he first
+        // answered with only a command) must stay far below Kai's 0.7 s.
+        const replyMs = Date.now() - saidHiAt;
+        if (replyMs > 700) finish(2, `FAIL: his reply took ${replyMs} ms with an instant model (something waits)`);
         setTimeout(() => {
             const spend = JSON.parse(readFileSync(path.join(data, 'spend.json'), 'utf8'));
             const day = Object.values(spend.days)[0];
@@ -92,12 +98,14 @@ server.on('playerJoin', client => {
             if (!(day?.usd > 0)) finish(2, 'FAIL: spend meter recorded nothing');
             if (!hb.connected) finish(2, 'FAIL: heartbeat does not say connected');
             if (!existsSync(path.join(data, 'bots', 'Junie_Lantern'))) finish(2, 'FAIL: bot folder not in the data folder');
+            if (!splitOk) finish(2, 'FAIL: the fixed part of his prompt was not sent as a cached block');
+            if (firstChatCallMs === null || firstChatCallMs > 300) finish(2, `FAIL: the model call started ${firstChatCallMs} ms after Kai spoke (should be almost at once)`);
             if (!walkedToDrop) finish(2, 'FAIL: he never picked up the dropped cobblestone');
             if (!helperRegistered) finish(2, 'FAIL: he never registered the helper plugin channel');
             if (!helperLog.includes("Kai's protected areas: base")) finish(2, 'FAIL: the helper areas did not reach him');
             const adv = path.join(data, 'bots', 'Junie_Lantern', 'advancements.json');
             if (!existsSync(adv) || !readFileSync(adv, 'utf8').includes('Stone Age')) finish(2, 'FAIL: his advancement was not saved');
-            finish(0, `PASS: joined, spoke, helper plugin link ok, picked up drops, spend $${day.usd.toFixed(5)} over ${day.calls} call(s), heartbeat ok`);
+            finish(0, `PASS: joined, spoke ${replyMs} ms after Kai (model asked ${firstChatCallMs} ms after Kai spoke), cached prompt ok, helper plugin link ok, picked up drops, spend $${day.usd.toFixed(5)} over ${day.calls} call(s), heartbeat ok`);
         }, 25_000); // heartbeat runs every 20s
     });
     // the Juniper Helper plugin: once his program says it listens, send the areas
@@ -137,7 +145,7 @@ server.on('playerJoin', client => {
     client.write('update_health', { health: 20, food: 20, foodSaturation: 5 });
     // Kai says hi 20 seconds in, as a plain chat line
     setTimeout(() => {
-        saidHiAt = Date.now();
+        saidHiAt = hiAt = Date.now();
         kaiSpoke = true;
         client.write('system_chat', { content: nbt.comp({ text: nbt.string('<Kai> hi Juniper, how are you?') }), isActionBar: false });
     }, 20_000);

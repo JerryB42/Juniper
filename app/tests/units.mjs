@@ -18,12 +18,12 @@ const { describeDrops, ChestMemory, installStuff } = await import('../src/junipe
 let passed = 0;
 const t = (name, fn) => { fn(); passed++; console.log('ok -', name); };
 
-t('typing delay grows with length and stays human', () => {
+t('typing delay is short (Kai wants answers in about 0.7 s)', () => {
     const short = typingDelayMs('hi', { rng: () => 0.5 });
     const long = typingDelayMs('I finished the cottage! Come look at the lantern by the door', { rng: () => 0.5 });
-    assert.ok(short >= 400 && short < 800, `short ${short}`);
-    assert.ok(long > short && long <= 3500, `long ${long}`);
-    assert.equal(typingDelayMs('x'.repeat(300), { rng: () => 1 }), 3500); // never more than 3.5 s
+    assert.ok(short >= 60 && short <= 150, String(short));
+    assert.ok(long > short && long <= 300, String(long));
+    assert.equal(typingDelayMs('x'.repeat(300), { rng: () => 1 }), 300); // never more than 0.3 s
 });
 
 t('chat budget: quiet when alone, chatty in a conversation, no repeats', () => {

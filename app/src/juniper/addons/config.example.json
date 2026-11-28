@@ -28,5 +28,33 @@
     "siteSearchRadius": 20,
     "lookWhenDone": true,
     "maxMinutes": 45
+  },
+  "research": {
+    "enabled": true,
+    "model": "claude-haiku-5-5",
+    "maxSearchesPerDay": 12,
+    "searchesPerBuild": 2
+  },
+  "schematics": {
+    "enabled": true,
+    "folder": "",
+    "maxSize": 64,
+    "maxHeight": 64,
+    "maxBlocks": 6000,
+    "maxFileBytes": 5000000,
+    "maxPalette": 600
+  },
+  "people": {
+    "enabled": true,
+    "model": "claude-haiku-5-5",
+    "maxLog": 60,
+    "maxNotes": 8,
+    "summarizeAfter": 16,
+    "recentInPrompt": 6,
+    "gapMinutes": 20,
+    "answerWindowMinutes": 3,
+    "aliases": {
+      "YourMinecraftName": "Kai"
+    }
   }
 }

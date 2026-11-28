@@ -10,6 +10,7 @@
 #   juniper doctor          check the setup
 #   juniper discord-setup   enter the Discord bot token and Kai's Discord user id
 #   juniper plugin          put the Juniper Helper plugin into the Minecraft server (AMP)
+#   juniper kai-name NAME   tell Juniper your Minecraft name, so he knows game-chat Kai is Discord Kai
 set -euo pipefail
 
 BASE="${JUNIPER_BASE:-/srv/juniper}"
@@ -253,6 +254,24 @@ cmd_discord_setup() {
     echo "Saved. Discord restarts now; DM the bot in a minute to say hi."
 }
 
+# Tells Juniper which Minecraft name is Kai's, so his chat memory joins up
+# what Kai says in game with what Kai says on Discord.
+cmd_kai_name() {
+    need_root
+    local name="${1:-}"
+    name="$(printf '%s' "$name" | sed -e 's/\x1b\[20[01]~//g' | tr -cd 'A-Za-z0-9_')"
+    [ -n "$name" ] || die "usage: juniper kai-name YourMinecraftName"
+    js '
+    const fs = require("fs"); const [cf, name] = process.argv.slice(1);
+    const rd = f => { try { return JSON.parse(fs.readFileSync(f, "utf8")) } catch { return {} } };
+    const c = rd(cf); c.people = { ...(c.people || {}) }; c.people.aliases = { ...(c.people.aliases || {}), [name]: "Kai" };
+    fs.writeFileSync(cf, JSON.stringify(c, null, 2));
+    ' "$DATA/config.json" "$name"
+    mkdir -p "$DATA/schematics"
+    systemctl restart juniper
+    echo "Saved: $name is Kai. Juniper restarts now."
+}
+
 # Copies the Juniper Helper plugin into the AMP Minecraft server's plugins folder.
 # It only takes effect after the server restarts (done by Kai in AMP).
 cmd_plugin() {
@@ -301,7 +320,8 @@ case "${1:-status}" in
     doctor) cmd_doctor ;;
     discord-setup) cmd_discord_setup ;;
     plugin) shift; cmd_plugin "$@" ;;
+    kai-name) shift; cmd_kai_name "$@" ;;
     version) version_of "$CURRENT" ;;
-    help|-h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' ;;
+    help|-h|--help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' ;;
     *) die "unknown command '$1' (try: juniper help)" ;;
 esac

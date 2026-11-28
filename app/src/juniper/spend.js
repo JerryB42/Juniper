@@ -9,6 +9,8 @@ const PRICES = {
     'claude-sonnet-5-5': { input: 2.00, output: 10.0, cache_read: 0.10, cache_write: 2.50 },
 };
 const FALLBACK = PRICES['claude-sonnet-5-5'];
+// Claude's web search tool: $10 per 1,000 searches, on top of the tokens.
+export const WEB_SEARCH_USD = 0.01;
 
 const TZ = process.env.JUNIPER_TZ || 'Asia/Tokyo';
 const FILE = () => dataPath('spend.json');
@@ -45,7 +47,8 @@ export function costOf(model, usage) {
     return (uncached * p.input
         + (u.cache_read_input_tokens || 0) * p.cache_read
         + (u.cache_creation_input_tokens || 0) * p.cache_write
-        + (u.output_tokens || 0) * p.output) / 1e6;
+        + (u.output_tokens || 0) * p.output) / 1e6
+        + (u.server_tool_use?.web_search_requests || 0) * WEB_SEARCH_USD;
 }
 
 export function record(model, usage, purpose = 'chat') {

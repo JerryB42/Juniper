@@ -1,6 +1,6 @@
 // Things that make Juniper feel like a person playing, not a bot:
-//  - he "types" before a chat message: a short delay that grows with the
-//    message, while he stands still and faces who he is talking to.
+//  - he stops for a moment before a chat message (a very short "typing"
+//    beat) while he stands still and faces who he is talking to.
 //    Danger (a mob close by, getting hurt, lava, falling) cuts the typing short.
 //  - he looks around when he is not busy: at players nearby, at animals, at
 //    the view.
@@ -17,12 +17,10 @@ const rand = (a, b) => a + Math.random() * (b - a);
 
 export function typingDelayMs(text, { rng = Math.random } = {}) {
     const chars = String(text || '').length;
-    // a quick typer: about 13 to 17 characters a second, plus a short beat to
-    // think, capped so even a long line goes out within a few seconds
-    // (Kai: "make him chat a bit faster")
-    const think = 200 + rng() * 300;
-    const perChar = 60 + rng() * 15;
-    return Math.round(Math.min(3500, Math.max(400, think + chars * perChar)));
+    // Kai: "make him respond in like 0.7 seconds". Speed comes first now: just a
+    // tiny beat so he still stops and faces you, then the line goes out.
+    // (The model's answer itself takes most of the 0.7 s.)
+    return Math.round(Math.min(300, 60 + rng() * 60 + chars * 2));
 }
 
 export function inDanger(bot, startHealth) {
@@ -184,7 +182,9 @@ export function installSocialCues(agent) {
         if (username === bot.username) return;
         agent.juniperChatBudget?.heard();
         const who = bot.players?.[username]?.entity;
-        if (who && !agent.juniperTyping && agent.isIdle?.()) {
+        // Turn to whoever spoke straight away, so he feels responsive even
+        // while his answer is still being thought up.
+        if (who && !agent.juniperTyping && who.position.distanceTo(bot.entity.position) < 24) {
             smoothLookAt(bot, who.position.offset(0, who.height ?? 1.6, 0)).catch(() => { });
         }
         if (GREETING.test(String(message).trim()) && who && who.position.distanceTo(bot.entity.position) < 16) {

@@ -22,6 +22,7 @@ import {
     cells, dims, rotate, turnsToFace, materials, missingFrom, describeItems, matches,
     facingRule, itemForBlock, slugify, parseState
 } from './blueprint.js';
+import { placeGuards } from '../home.js';
 
 const FLOOR_ONLY = /carpet$|pressure_plate$|^rail$|_rail$|^redstone_wire$|^snow$|_sapling$|^torch$|^soul_torch$|^redstone_torch$|^copper_torch$|^flower_pot$|^candle$|_candle$|^lily_pad$|^dandelion$|^poppy$|^blue_orchid$|^allium$|^azure_bluet$|_tulip$|^oxeye_daisy$|^cornflower$|^lily_of_the_valley$|^short_grass$|^fern$|_mushroom$|^sweet_berry_bush$|^sugar_cane$|^bamboo$|^cactus$/;
 const ATTACHED = /torch$|lantern$|_door$|_trapdoor$|^ladder$|_sign$|_banner$|_button$|^lever$|carpet$|pressure_plate$|_bed$|flower_pot$|_rail$|^rail$|_head$|_skull$|candle$|^tripwire_hook$|^chain$|^lightning_rod$|^end_rod$|_sapling$|^painting$/;
@@ -37,8 +38,8 @@ const key = p => `${p.x},${p.y},${p.z}`;
 class Stop extends Error { constructor() { super('stopped'); this.stopped = true; } }
 
 export class Builder {
-    constructor({ agent, cfg, designer, store, dayLog, lessons, skills, world, Vec3, pf, makeItem, isCreative, getRecipes }) {
-        Object.assign(this, { agent, cfg, designer, store, dayLog, lessons, skills, world, Vec3, pf, makeItem, getRecipes });
+    constructor({ agent, cfg, designer, store, dayLog, lessons, skills, world, Vec3, pf, makeItem, isCreative, getRecipes, researcher = null }) {
+        Object.assign(this, { agent, cfg, designer, store, dayLog, lessons, skills, world, Vec3, pf, makeItem, getRecipes, researcher });
         this.isCreative = isCreative || (() => agent.bot.game?.gameMode === 'creative');
         this.busy = false;
     }
@@ -107,10 +108,14 @@ export class Builder {
             let result;
             // A design already under way for the same request (he was interrupted) is reused, not paid for twice.
             if (!this.pendingDesign || this.pendingDesign.request !== request) {
-                const promise = this.designer.design(request, {
-                    inventory: this.world.getInventoryCounts(bot),
-                    lessons: (this.lessons?.list() || []).filter(l => /build|block|roof|wall|house|place/i.test(l)).slice(0, 6)
-                });
+                const inventory = this.world.getInventoryCounts(bot);
+                const lessons = (this.lessons?.list() || []).filter(l => /build|block|roof|wall|house|place/i.test(l)).slice(0, 6);
+                const promise = (async () => {
+                    // Look up real builds for ideas first (capped per day; skipped if it fails).
+                    const references = this.researcher ? await this.researcher.ideas(request).catch(() => null) : null;
+                    if (references) this.note(`Juniper looked at real builds online for ideas for "${request}".`);
+                    return this.designer.design(request, { inventory, lessons, references });
+                })();
                 promise.catch(() => { });
                 this.pendingDesign = { request, promise };
             }
@@ -301,6 +306,7 @@ export class Builder {
                     continue;
                 }
                 if (b.name === 'lava' || b.name === 'water') { info = { bad: true }; break; }
+                if (placeGuards.some(g => g(b.position))) { info = { bad: true }; break; } // Kai's protected areas
                 if (TREE.test(b.name)) { info = { y, tree: true }; break; }
                 info = NATURAL_GROUND.test(b.name) ? { y } : { y, manMade: true };
                 break;

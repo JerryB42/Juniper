@@ -26,9 +26,20 @@ juniper spend         what Claude cost over the last week
 juniper doctor        check the setup
 juniper discord-setup enter the Discord bot token and Kai's Discord user id
 juniper plugin        put the Juniper Helper plugin into the Minecraft server (then restart it in AMP)
+juniper kai-name NAME tell him your Minecraft name, so game-chat Kai and Discord Kai are one person to him
 ```
 
 On Discord, Kai can use `/status /where /diary /spend /pause /resume /restart /update`.
+
+## Schematics
+
+Put `.schem` (WorldEdit) or `.litematic` (Litematica) files in `/srv/juniper/data/schematics/`. In game he can list them with `!schematics` and build one with `!buildSchematic("name")`, block for block, the same careful way as his own blueprints. Up to 64 x 64 x 64 and 6,000 blocks by default. The files are only read as data; nothing in them is ever run.
+
+## What he remembers
+
+- His recent conversation and a short summary (`memory.json`), kept across restarts.
+- Chats with each person, in game and on Discord (`bots/Junie_Lantern/people/`): the last 60 lines and up to 8 short notes, which he brings up to date as he goes and after each dream. When someone talks to him, what he remembers about them goes into his prompt.
+- Lessons from his dreams, his dream diary, his home, his chests, his blueprints and builds.
 
 ## How it is laid out
 
@@ -52,8 +63,8 @@ Secrets (`keys.json`) live only on the server and are never in this repo.
 
 - `data/settings.json` overrides `app/settings.js` (server address, port, version).
 - `data/profile.local.json` overrides parts of `app/profiles/juniper.json` (models, personality).
-- `data/config.json` holds the add-on settings (dreams, bedtime, Discord, blueprints). See `app/src/juniper/addons/config.example.json`.
-- `JUNIPER_DAILY_BUDGET` (default `3`, in US dollars) caps Claude spending per day.
+- `data/config.json` holds the add-on settings (dreams, bedtime, Discord, blueprints, build-idea searches, schematics, chat memory). See `app/src/juniper/addons/config.example.json`.
+- `JUNIPER_DAILY_BUDGET` (default `3`, in US dollars) caps Claude spending per day. Build-idea web searches count toward it (1 cent each, at most 12 a day).
 
 ## Tests
 

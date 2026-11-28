@@ -24,6 +24,9 @@ import { installHomeZone, homeCommands } from '../home.js';
 import { installServerLink } from '../server_link.js';
 import { installStuff, stuffCommands } from '../stuff.js';
 import { applySmoothMotion } from '../smooth.js';
+import { Researcher, DEFAULTS as RESEARCH_DEFAULTS } from './research.js';
+import { People, DEFAULTS as PEOPLE_DEFAULTS } from './people.js';
+import { DEFAULT_LIMITS as SCHEMATIC_LIMITS } from './schematic.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -59,7 +62,10 @@ const DEFAULT_CONFIG = {
         maxMinutes: 45,
         reach: 4.4,
         placeDelayMs: 120
-    }
+    },
+    research: { ...RESEARCH_DEFAULTS },
+    schematics: { enabled: true, folder: '', ...SCHEMATIC_LIMITS },
+    people: { ...PEOPLE_DEFAULTS }
 };
 
 export function loadConfig(file = dataPath('config.json')) {
@@ -72,6 +78,7 @@ export function loadConfig(file = dataPath('config.json')) {
     for (const key of Object.keys(DEFAULT_CONFIG))
         cfg[key] = { ...DEFAULT_CONFIG[key], ...(user[key] || {}) };
     if (!cfg.blueprints.personality) cfg.blueprints.personality = cfg.dreams.personality;
+    cfg.people.aliases = { ...(DEFAULT_CONFIG.people.aliases || {}), ...((user.people || {}).aliases || {}) };
     return cfg;
 }
 
@@ -102,7 +109,7 @@ export async function installJuniperAddons(root, overrides = {}) {
     const commands = await imp(root, 'src/agent/commands/index.js');
     const { getKey } = await imp(root, 'src/utils/keys.js');
 
-    const state = { agent: null, bridge: null, dayLog: null, lessons: null, builder: null };
+    const state = { agent: null, bridge: null, dayLog: null, lessons: null, builder: null, people: null };
 
     // 1. Day log: remember everything that happens, for tonight's dream.
     const origAdd = History.prototype.add;
@@ -111,6 +118,13 @@ export async function installJuniperAddons(root, overrides = {}) {
             if (!state.dayLog) state.dayLog = new DayLog(`./bots/${this.name}`);
             state.dayLog.record(name, content, this.name);
         } catch (err) { console.warn('[juniper] day log error:', err.message); }
+        try {
+            if (cfg.people.enabled) {
+                if (!state.people) state.people = new People({ botDir: `./bots/${this.name}`, cfg: cfg.people, selfName: this.name,
+                    client: overrides.anthropicClient || trackedClient('people') });
+                state.people.observe(name, content);
+            }
+        } catch (err) { console.warn('[juniper] chat memory error:', err.message); }
         // Answering Kai on Discord with only an action and no words: he is asked
         // once for words first. If he still answers with only an action, don't
         // let it hold up Kai's next message. Nothing is posted to Discord for
@@ -217,6 +231,12 @@ export async function installJuniperAddons(root, overrides = {}) {
         const b = commands.__juniperAddCommand(listCmd);
         if (a && Array.isArray(actionsList)) actionsList.push(buildCmd); // so Mindcraft treats it as an action
         state.blueprintCommands = a && b;
+        if (cfg.schematics.enabled) {
+            const schemCmds = schematicCommands(state, cfg, root, getKey, overrides);
+            const ok = schemCmds.map(c => commands.__juniperAddCommand(c));
+            if (ok[1] && Array.isArray(actionsList)) actionsList.push(schemCmds[1]);
+            state.schematicCommands = ok.every(Boolean);
+        }
         // Point his freehand coding toward the blueprint builder for buildings.
         const newAction = commands.getCommand?.('!newAction');
         if (a && newAction && !/buildBlueprint/.test(newAction.description))
@@ -228,6 +248,14 @@ export async function installJuniperAddons(root, overrides = {}) {
     // 5b. Human touches (!chat, !emote) and his home (!setHome, !home)
     if (typeof commands.__juniperAddCommand === 'function') {
         for (const cmd of [...humanCommands(), ...homeCommands(), ...stuffCommands()]) commands.__juniperAddCommand(cmd);
+        if (cfg.people.enabled) commands.__juniperAddCommand({
+            name: '!people',
+            description: 'See who you have chatted with and what you remember about each of them.',
+            perform: async function (agent) {
+                if (!state.people) return 'You have not chatted with anyone yet.';
+                return state.people.listText();
+            }
+        });
     }
 
     // 6. Start everything once the bot has spawned.
@@ -258,6 +286,12 @@ async function startAddons(agent, state, cfg, root, getKey, addedCommand, overri
         installServerLink(agent, botDir);
         installStuff(agent, botDir);
     } catch (err) { console.warn('[juniper] human touches error:', err.message); }
+    if (cfg.schematics.enabled) {
+        try {
+            const { listSchematics } = await import('./schematic.js');
+            state.schematicsAvailable = listSchematics(cfg.schematics.folder || path.dirname(dataPath('schematics', 'x'))).length > 0;
+        } catch { }
+    }
     state.lessons = new Lessons(botDir, cfg.dreams.maxLessons);
     if (!state.dayLog) state.dayLog = new DayLog(botDir);
 
@@ -267,6 +301,13 @@ async function startAddons(agent, state, cfg, root, getKey, addedCommand, overri
             agent, cfg: cfg.dreams, dayLog: state.dayLog, lessons: state.lessons, botDir,
             getKey, client: overrides.anthropicClient || trackedClient('dream')
         });
+        // After each dream, sort his chat notes about people too.
+        const origDream = dreamer._dream.bind(dreamer);
+        dreamer._dream = async (...a) => {
+            const r = await origDream(...a);
+            if (state.people) state.people.summarizeAll().catch(() => { });
+            return r;
+        };
     }
 
     if (cfg.bedtime.enabled) {
@@ -316,9 +357,61 @@ async function getBuilder(agent, state, cfg, root, getKey, overrides) {
     const designer = new Designer({ cfg: cfg.blueprints, getKey, client: overrides.anthropicClient || trackedClient('blueprint'), registry: bot.registry });
     state.builder = new Builder({
         agent, cfg: cfg.blueprints, designer, store: new BlueprintStore(botDir), dayLog: state.dayLog,
-        lessons: state.lessons, skills, world, Vec3, pf, makeItem, getRecipes
+        lessons: state.lessons, skills, world, Vec3, pf, makeItem, getRecipes,
+        researcher: cfg.research.enabled ? new Researcher({ cfg: cfg.research, botDir,
+            client: overrides.researchClient || overrides.anthropicClient || trackedClient('research') }) : null
     });
     return state.builder;
+}
+
+// !schematics and !buildSchematic: build ready-made schematic files Kai puts in
+// data/schematics/ (.schem or .litematic). The files are only read as data.
+function schematicCommands(state, cfg, root, getKey, overrides) {
+    const folder = () => cfg.schematics.folder || path.dirname(dataPath('schematics', 'x'));
+    const lib = () => import('./schematic.js');
+    return [{
+        name: '!schematics',
+        description: 'List the schematic files (ready-made builds) Kai put on the server for you, and which ones you have built.',
+        perform: async function (agent) {
+            const { listSchematics } = await lib();
+            const files = listSchematics(folder());
+            state.schematicsAvailable = files.length > 0;
+            if (!files.length) return 'There are no schematic files yet. Kai can put .schem or .litematic files in the schematics folder on the server.';
+            const builder = await getBuilder(agent, state, cfg, root, getKey, overrides);
+            const bps = builder.store.list().filter(b => b.source?.type === 'schematic');
+            const builds = builder.store.builds();
+            return 'Schematic files:\n' + files.map(f => {
+                const bp = bps.find(b => b.source.file === f.file);
+                const r = bp && builds[bp.id];
+                const st = r?.status === 'done' ? 'built' : r?.status === 'building' ? 'half built' : 'not built yet';
+                return `- ${f.file} (${Math.ceil(f.bytes / 1024)} KB): ${st}`;
+            }).join('\n');
+        }
+    }, {
+        name: '!buildSchematic',
+        description: 'Build one of the schematic files Kai put on the server, block for block, the same careful way as !buildBlueprint (it finds a flat spot, tells you what materials you need, and keeps your progress). Use !schematics to see the names.',
+        params: { 'name': { type: 'string', description: 'The schematic file name, like "lighthouse" for lighthouse.schem.' } },
+        perform: async function (agent, name) {
+            const { importSchematic } = await lib();
+            const builder = await getBuilder(agent, state, cfg, root, getKey, overrides);
+            let imp;
+            try { imp = await importSchematic(folder(), name, agent.bot.registry, builder.store, cfg.schematics); }
+            catch (err) { return `You couldn't read that schematic: ${err.message}`; }
+            if (imp.error) return imp.error;
+            state.schematicsAvailable = true;
+            let report = null;
+            const res = await agent.actions.runAction('action:buildSchematic', async () => {
+                agent.juniperBuilding = true; agent.bot.juniperBuilding = true;
+                try { report = await builder.build(imp.blueprint.id); }
+                finally { agent.juniperBuilding = false; agent.bot.juniperBuilding = false; }
+            }, { timeout: cfg.blueprints.maxMinutes });
+            const skipped = imp.problems?.length ? ` (left out: ${imp.problems.slice(0, 3).join('; ')})` : '';
+            if (res.timedout) return 'Building took a long time, so you paused. Your progress is saved; use !buildSchematic with the same name to carry on.';
+            if (res.interrupted) return;
+            if (report) return report + skipped;
+            return res.message || 'The build stopped. Your progress is saved.';
+        }
+    }];
 }
 
 // While Juniper answers one Discord message, only his first reply goes out
@@ -362,7 +455,16 @@ function buildPromptExtra(state, cfg) {
         parts.push(`Kai can also talk to you on Discord. Messages from "${DISCORD_SOURCE}" come from there, and your plain replies to them go back to him on Discord. When Kai writes to you there, always answer him in words first, even if you also use a command. Your other thoughts and updates stay in the game. To reach Kai yourself, use !messageKai("..."). Do it whenever you want, when something matters to you. Keep Discord messages short.`);
     }
     if (state.blueprintCommands) {
-        parts.push('Building: for any real build, use !buildBlueprint("what you want") instead of writing code with !newAction. It plans the build properly first, then places every block from the plan and fixes mistakes, so it comes out the way you imagined. You choose what to build. If it says you need materials, gather them and use the same name again. Use !blueprints to see your saved designs.');
+        parts.push('Building: for any real build, use !buildBlueprint("what you want") instead of writing code with !newAction. It plans the build properly first (looking at real builds for ideas when it can), then places every block from the plan and fixes mistakes, so it comes out the way you imagined. You choose what to build. If it says you need materials, gather them and use the same name again. Use !blueprints to see your saved designs.');
+    }
+    if (state.schematicCommands && state.schematicsAvailable) {
+        parts.push('Kai can put schematic files (ready-made builds) on the server for you. !schematics lists them, and !buildSchematic("name") builds one block for block.');
+    }
+    // What he remembers about the person he is talking with right now.
+    const heard = state.people?.lastHeard;
+    if (heard && Date.now() - heard.at < 10 * 60_000) {
+        const mem = state.people.promptFor(heard.person);
+        if (mem) parts.push(mem);
     }
     // Strip '$' so nothing here is mistaken for a prompt placeholder.
     return parts.join('\n\n').replaceAll('$', '');

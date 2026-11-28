@@ -203,9 +203,16 @@ export class Prompter {
         return prompt;
     }
 
-    async checkCooldown() {
+    // Juniper: someone talking to him never waits for the cooldown (it was up to
+    // 3 s), only his own thinking loop does, so his answers come at once.
+    static someoneIsWaiting(messages) {
+        if (!Array.isArray(messages)) return false;
+        return messages.slice(-3).some(m => m && m.role === 'user');
+    }
+
+    async checkCooldown(urgent = false) {
         let elapsed = Date.now() - this.last_prompt_time;
-        if (elapsed < this.cooldown && this.cooldown > 0) {
+        if (!urgent && elapsed < this.cooldown && this.cooldown > 0) {
             await new Promise(r => setTimeout(r, this.cooldown - elapsed));
         }
         this.last_prompt_time = Date.now();
@@ -215,8 +222,9 @@ export class Prompter {
         this.most_recent_msg_time = Date.now();
         let current_msg_time = this.most_recent_msg_time;
 
+        const urgent = Prompter.someoneIsWaiting(messages);
         for (let i = 0; i < 3; i++) { // try 3 times to avoid hallucinations
-            await this.checkCooldown();
+            await this.checkCooldown(urgent);
             if (current_msg_time !== this.most_recent_msg_time) {
                 return '';
             }
