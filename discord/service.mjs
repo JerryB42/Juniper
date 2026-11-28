@@ -1,7 +1,7 @@
 // juniper-discord: Juniper's Discord link, as its own small service.
 //  - Kai's DMs (or messages in one chosen channel) wait in an inbox that
 //    Juniper reads over localhost; his replies come back the same way.
-//  - Kai-only slash commands: /status /where /diary /spend /pause /resume /restart /update
+//  - Kai-only slash commands: /status /where /diary /spend /lessons /pause /resume /restart /update
 //  - Keeps working while Juniper restarts or updates, and tells Kai when he is offline.
 // Settings come from the data folder: keys.json (DISCORD_BOT_TOKEN) and
 // config.json (discord.kaiUserId, discord.channelId).
@@ -143,11 +143,31 @@ const COMMANDS = [
     ['where', 'Where Juniper is in the world'],
     ['diary', "Juniper's latest dream diary entry"],
     ['spend', 'What Claude cost over the last week'],
+    ['lessons', 'Rules you taught Juniper (add remove: a number to take one away)',
+        [{ type: 4, name: 'remove', description: 'Number of the rule to take away', required: false, min_value: 1 }]],
     ['pause', 'Pause Juniper (he stops his own plans but still talks)'],
     ['resume', 'Let Juniper carry on with his life'],
     ['restart', "Restart Juniper's program"],
     ['update', 'Install the newest Juniper version from GitHub'],
 ];
+
+// Rules Kai taught him (the same file Juniper reads: bots/<name>/kai_rules.json).
+function lessonsText(remove = null) {
+    const f = path.join(DATA, 'bots', BOT_NAME, 'kai_rules.json');
+    let list = [];
+    try { list = JSON.parse(readFileSync(f, 'utf8')); } catch { }
+    if (!Array.isArray(list)) list = [];
+    let note = '';
+    if (remove != null) {
+        if (remove < 1 || remove > list.length) return list.length ? `There is no rule ${remove}. He knows ${list.length}.` : "He doesn't have any rules from you yet.";
+        const [gone] = list.splice(remove - 1, 1);
+        writeFileSync(f + '.tmp', JSON.stringify(list, null, 1));
+        renameSync(f + '.tmp', f);
+        note = `Took away: "${gone.rule}".\n`;
+    }
+    if (!list.length) return note + "He doesn't have any rules from you yet. Tell him something in game or here, like \"when you pillar up, break the blocks after\", and he'll keep it.";
+    return note + 'Rules you taught him:\n' + list.map((r, n) => `${n + 1}. ${r.rule}`).join('\n') + '\nUse /lessons remove: <number> to take one away.';
+}
 
 async function onCommand(i) {
     if (i.user.id !== kaiUserId) return i.reply({ content: 'Only Kai can use this.', flags: djs.MessageFlags.Ephemeral });
@@ -159,6 +179,7 @@ async function onCommand(i) {
         }
         case 'diary': return i.reply(lastDiaryEntry());
         case 'spend': return i.reply(spendText());
+        case 'lessons': return i.reply(lessonsText(i.options?.getInteger?.('remove') ?? null));
         case 'pause': setPaused(true); return i.reply('Paused. He will stop what he is doing and relax until you /resume.');
         case 'resume': setPaused(false); return i.reply('Resumed. He is back to his own plans.');
         case 'restart': {
@@ -215,8 +236,8 @@ async function startDiscord() {
         console.log(`[discord] connected as ${tag}`);
         try {
             const ctx = djs.InteractionContextType;
-            await client.application.commands.set(COMMANDS.map(([name, description]) => ({
-                name, description, ...(ctx ? { contexts: [ctx.Guild, ctx.BotDM] } : {}),
+            await client.application.commands.set(COMMANDS.map(([name, description, options]) => ({
+                name, description, ...(options ? { options } : {}), ...(ctx ? { contexts: [ctx.Guild, ctx.BotDM] } : {}),
             })));
         } catch (err) { console.warn('[discord] could not register slash commands:', err.message); }
         watchUpdates();

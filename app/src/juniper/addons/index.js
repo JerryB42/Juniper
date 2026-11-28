@@ -20,13 +20,20 @@ import { BlueprintStore } from './blueprint_store.js';
 import { dataPath } from '../paths.js';
 import { trackedClient } from '../tracked_client.js';
 import { ChatBudget, humanCommands, installSocialCues, startLookingAround } from '../human.js';
-import { installHomeZone, homeCommands } from '../home.js';
+import { installHomeZone, homeCommands, breakGuards, placeGuards } from '../home.js';
 import { installServerLink } from '../server_link.js';
 import { installStuff, stuffCommands } from '../stuff.js';
 import { applySmoothMotion } from '../smooth.js';
 import { Researcher, DEFAULTS as RESEARCH_DEFAULTS } from './research.js';
 import { People, DEFAULTS as PEOPLE_DEFAULTS } from './people.js';
 import { DEFAULT_LIMITS as SCHEMATIC_LIMITS } from './schematic.js';
+import { SkillLibrary, DEFAULTS as SKILL_DEFAULTS } from './skill_library.js';
+import { Failures, installFailureWatch } from './failures.js';
+import { MapMemory, startMapMemory, mapCommands, DEFAULTS as MAP_DEFAULTS } from './map_memory.js';
+import { GoalLadder } from './goal_ladder.js';
+import { KaiRules, ruleCommands, TEACH_HINT, DEFAULTS as RULE_DEFAULTS } from './kai_rules.js';
+import { ScaffoldTracker, installScaffoldCleanup, scaffoldCommand, DEFAULTS as SCAFFOLD_DEFAULTS } from './scaffold.js';
+import { SignBook, signCommands, SIGN_HINT, DEFAULTS as SIGN_DEFAULTS } from './signs.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -61,11 +68,20 @@ const DEFAULT_CONFIG = {
         lookWhenDone: true,
         maxMinutes: 45,
         reach: 4.4,
-        placeDelayMs: 120
+        placeDelayMs: 120,
+        reviewFixes: true,
+        reviewFixesPerDay: 3
     },
     research: { ...RESEARCH_DEFAULTS },
     schematics: { enabled: true, folder: '', ...SCHEMATIC_LIMITS },
-    people: { ...PEOPLE_DEFAULTS }
+    people: { ...PEOPLE_DEFAULTS },
+    skills: { ...SKILL_DEFAULTS },
+    map: { ...MAP_DEFAULTS },
+    ladder: { enabled: true, checkSeconds: 30 },
+    failures: { enabled: true },
+    rules: { ...RULE_DEFAULTS },
+    scaffold: { ...SCAFFOLD_DEFAULTS },
+    signs: { ...SIGN_DEFAULTS }
 };
 
 export function loadConfig(file = dataPath('config.json')) {
@@ -83,6 +99,7 @@ export function loadConfig(file = dataPath('config.json')) {
 }
 
 const imp = (root, rel) => import(pathToFileURL(path.join(root, rel)).href);
+let juniperModesRef = null; // Mindcraft's modes (for watching the unstuck mode)
 
 export async function installJuniperAddons(root, overrides = {}) {
     const cfg = overrides.config || loadConfig();
@@ -108,6 +125,9 @@ export async function installJuniperAddons(root, overrides = {}) {
     const { Prompter } = await imp(root, 'src/models/prompter.js');
     const commands = await imp(root, 'src/agent/commands/index.js');
     const { getKey } = await imp(root, 'src/utils/keys.js');
+    let Coder = null, juniperModes = null;
+    try { ({ Coder } = await imp(root, 'src/agent/coder.js')); } catch (err) { console.warn('[juniper] skill library off (no coder):', err.message); }
+    try { ({ juniperModes } = await imp(root, 'src/agent/modes.js')); juniperModesRef = juniperModes; } catch { }
 
     const state = { agent: null, bridge: null, dayLog: null, lessons: null, builder: null, people: null };
 
@@ -137,11 +157,41 @@ export async function installJuniperAddons(root, overrides = {}) {
         return origAdd.call(this, name, content);
     };
 
+    // 1b. Skill library: code that worked is kept and offered again for similar tasks.
+    if (Coder && cfg.skills.enabled && !Coder.prototype.generateCode.__juniper) {
+        const origGen = Coder.prototype.generateCode;
+        Coder.prototype.generateCode = async function (...args) {
+            const task = this.agent?.juniperCodeTask || '';
+            const result = await origGen.apply(this, args);
+            try {
+                if (typeof result === 'string' && task) {
+                    const s = state.skillLib?.learn(task, result);
+                    if (s) console.log(`[juniper] skill library: kept code for "${s.task.slice(0, 60)}"`);
+                    if (/^Code generation failed/.test(result))
+                        state.failures?.record({ kind: 'code', what: `the code for "${task.slice(0, 80)}" failed every try`, doing: 'writing code' });
+                }
+            } catch (err) { console.warn('[juniper] skill library error:', err.message); }
+            return result;
+        };
+        Coder.prototype.generateCode.__juniper = true;
+    }
+
     // 2. Prompt: what he learned in his dreams, and how Discord works.
     const origReplace = Prompter.prototype.replaceStrings;
     Prompter.prototype.replaceStrings = async function (prompt, ...rest) {
         const isConvo = prompt === this.profile.conversing;
+        const isCoding = prompt === this.profile.coding;
         let out = await origReplace.call(this, prompt, ...rest);
+        if (isCoding && typeof out === 'string' && state.skillLib) {
+            try {
+                const lib = state.skillLib.promptFor(this.agent?.juniperCodeTask || '');
+                if (lib) out += '\n\n' + lib.replaceAll('$', '');
+            } catch { }
+        }
+        if (isCoding && typeof out === 'string' && state.rules) {
+            const r = state.rules.promptLine();
+            if (r) out += '\n\n' + r.replaceAll('$', '');
+        }
         if (isConvo && typeof out === 'string') {
             const extra = buildPromptExtra(state, cfg);
             if (extra) {
@@ -239,6 +289,14 @@ export async function installJuniperAddons(root, overrides = {}) {
         }
         // Point his freehand coding toward the blueprint builder for buildings.
         const newAction = commands.getCommand?.('!newAction');
+        if (newAction && !newAction.perform.__juniper) {
+            const origPerform = newAction.perform;
+            newAction.perform = async function (agent, prompt, ...more) {
+                agent.juniperCodeTask = String(prompt || '');
+                return origPerform.call(this, agent, prompt, ...more);
+            };
+            newAction.perform.__juniper = true;
+        }
         if (a && newAction && !/buildBlueprint/.test(newAction.description))
             newAction.description += ' For buildings and structures, use !buildBlueprint instead.';
     } else if (cfg.blueprints.enabled) {
@@ -248,6 +306,23 @@ export async function installJuniperAddons(root, overrides = {}) {
     // 5b. Human touches (!chat, !emote) and his home (!setHome, !home)
     if (typeof commands.__juniperAddCommand === 'function') {
         for (const cmd of [...humanCommands(), ...homeCommands(), ...stuffCommands()]) commands.__juniperAddCommand(cmd);
+        if (cfg.map.enabled) for (const c of mapCommands(() => state.map, agent => {
+            const h = agent.juniperHome?.home, p = agent.bot.entity?.position;
+            return h && p ? [`- home at ${h.x}, ${h.y}, ${h.z} (${Math.round(Math.hypot(h.x - p.x, h.y - p.y, h.z - p.z))} blocks away)`] : [];
+        })) commands.__juniperAddCommand(c);
+        if (cfg.skills.enabled) commands.__juniperAddCommand({
+            name: '!skills',
+            description: 'See your skill library: things you wrote code for that worked, kept so you can do them again.',
+            perform: async function () { return state.skillLib ? state.skillLib.listText() : 'Your skill library is empty.'; }
+        });
+        if (cfg.rules.enabled) for (const c of ruleCommands(() => state.rules, () => state.people, () => state.dayLog)) commands.__juniperAddCommand(c);
+        if (cfg.scaffold.enabled) commands.__juniperAddCommand(scaffoldCommand(() => state.scaffoldRun, () => state.scaffold));
+        if (cfg.signs.enabled) {
+            const skillsP = overrides.skills ? Promise.resolve(overrides.skills) : imp(root, 'src/agent/library/skills.js');
+            let skillsMod = overrides.skills || null; skillsP.then(m => { skillsMod = m; }).catch(() => { });
+            for (const c of signCommands({ getBook: () => state.signs, getSkills: () => skillsMod,
+                isProtected: pos => placeGuards.some(g => g(pos)), dayLog: () => state.dayLog })) commands.__juniperAddCommand(c);
+        }
         if (cfg.people.enabled) commands.__juniperAddCommand({
             name: '!people',
             description: 'See who you have chatted with and what you remember about each of them.',
@@ -294,6 +369,46 @@ async function startAddons(agent, state, cfg, root, getKey, addedCommand, overri
     }
     state.lessons = new Lessons(botDir, cfg.dreams.maxLessons);
     if (!state.dayLog) state.dayLog = new DayLog(botDir);
+    try {
+        if (cfg.skills.enabled) state.skillLib = new SkillLibrary(botDir, cfg.skills);
+        if (cfg.failures.enabled) {
+            state.failures = new Failures(botDir, { dayLog: state.dayLog });
+            installFailureWatch(agent, state.failures, overrides.modes || juniperModesRef);
+        }
+        if (cfg.map.enabled) {
+            state.map = new MapMemory(botDir, cfg.map);
+            startMapMemory(agent, state.map, { dayLog: state.dayLog });
+        }
+        if (cfg.rules.enabled) state.rules = new KaiRules(botDir, cfg.rules);
+        if (cfg.signs.enabled) state.signs = new SignBook(botDir, cfg.signs);
+        if (cfg.scaffold.enabled) {
+            state.scaffold = new ScaffoldTracker(botDir, cfg.scaffold);
+            const skillsLib = overrides.skills || await imp(root, 'src/agent/library/skills.js');
+            state.scaffoldRun = installScaffoldCleanup(agent, state.scaffold, {
+                isProtected: block => breakGuards.some(g => g(block)),
+                // not while someone is talking to him
+                quiet: () => !state.people?.lastHeard || Date.now() - state.people.lastHeard.at > 30_000,
+                pickup: bot => skillsLib.pickupNearbyItems?.(bot),
+            });
+        }
+        if (cfg.ladder.enabled) {
+            state.ladder = new GoalLadder(botDir);
+            const check = () => {
+                try {
+                    const inv = {};
+                    for (const it of agent.bot.inventory?.items?.() || []) inv[it.name] = (inv[it.name] || 0) + it.count;
+                    const fresh = state.ladder.update({ inv, advancements: agent.juniperServer?.earned || [], dimension: agent.bot.game?.dimension });
+                    for (const r of fresh) {
+                        state.dayLog?.record('system', `Juniper reached a new step on his long road: ${r.title}.`);
+                        console.log(`[juniper] long road: reached ${r.title}`);
+                    }
+                } catch (err) { console.warn('[juniper] goal ladder error:', err.message); }
+            };
+            check();
+            const t = setInterval(check, cfg.ladder.checkSeconds * 1000); t.unref?.();
+            agent.bot.once('end', () => clearInterval(t));
+        }
+    } catch (err) { console.warn('[juniper] learning add-ons error:', err.message); }
 
     let dreamer = null;
     if (cfg.dreams.enabled) {
@@ -305,6 +420,7 @@ async function startAddons(agent, state, cfg, root, getKey, addedCommand, overri
         const origDream = dreamer._dream.bind(dreamer);
         dreamer._dream = async (...a) => {
             const r = await origDream(...a);
+            if (r) state.failures?.markSlept(); // the dream folded them into his lessons
             if (state.people) state.people.summarizeAll().catch(() => { });
             return r;
         };
@@ -445,7 +561,19 @@ function buildPromptExtra(state, cfg) {
     const serverLines = state.agent?.juniperServer?.promptLines?.() || [];
     const chestLine = state.agent?.juniperChests?.promptLine?.(state.agent?.bot?.entity?.position);
     if (chestLine) serverLines.push(chestLine);
+    const bot = state.agent?.bot;
+    const mapLine = state.map?.promptLine(bot?.entity?.position, bot?.game?.dimension, { home: state.agent?.juniperHome?.home });
+    if (mapLine) serverLines.push(mapLine);
     if (serverLines.length) parts.push(serverLines.join('\n'));
+    const rules = state.rules?.promptLine();
+    if (rules) parts.push(rules);
+    if (state.rules) parts.push(TEACH_HINT);
+    const scaf = state.scaffold?.promptLine(bot?.entity?.position, bot?.game?.dimension);
+    if (scaf) parts.push(scaf);
+    if (state.signs) parts.push(SIGN_HINT);
+    const trouble = state.failures?.promptLine();
+    if (trouble) parts.push(trouble);
+    if (state.ladder) parts.push(state.ladder.promptLine());
     const lessons = state.lessons ? state.lessons.list() : [];
     if (lessons.length) {
         parts.push('Things you have figured out (you sort these out in your sleep, so trust them):\n' +

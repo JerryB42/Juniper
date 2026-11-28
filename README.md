@@ -29,7 +29,7 @@ juniper plugin        put the Juniper Helper plugin into the Minecraft server (t
 juniper kai-name NAME tell him your Minecraft name, so game-chat Kai and Discord Kai are one person to him
 ```
 
-On Discord, Kai can use `/status /where /diary /spend /pause /resume /restart /update`.
+On Discord, Kai can use `/status /where /diary /spend /lessons /pause /resume /restart /update`. `/lessons` lists the rules you taught him, and `/lessons remove: 2` takes rule 2 away.
 
 ## Schematics
 
@@ -40,6 +40,15 @@ Put `.schem` (WorldEdit) or `.litematic` (Litematica) files in `/srv/juniper/dat
 - His recent conversation and a short summary (`memory.json`), kept across restarts.
 - Chats with each person, in game and on Discord (`bots/Junie_Lantern/people/`): the last 60 lines and up to 8 short notes, which he brings up to date as he goes and after each dream. When someone talks to him, what he remembers about them goes into his prompt.
 - Lessons from his dreams, his dream diary, his home, his chests, his blueprints and builds.
+- Rules you teach him (`kai_rules.json`): when you give him advice ("when you pillar up, break the blocks after"), he saves it in his own words and follows it in every plan. Only your advice counts (Discord, or game chat once `juniper kai-name` knows your name). Up to 20, listed and removed with `/lessons`.
+- Code that worked (`skill_library.json`), reused for similar jobs.
+- Trouble he had (`failures.json`): deaths, getting stuck, code that kept failing, with a likely cause. His dreams turn these into lessons.
+- Places he found (`places.json`): ores, caves, villages, portals, spawners. He can walk back with `!goToRememberedPlace`.
+- His long road (`ladder.json`): wood, stone, iron, diamonds, the Nether, netherite, enchanting, the End, the dragon. He still picks what to do.
+- Blocks he placed just to climb or cross a gap (`scaffold.json`); he breaks the ones he can reach when he has a moment. Long bridges and tall pillars may not all come down, since he never breaks scaffold while standing on it.
+- Signs he put up (`signs.json`), a few a day at most.
+
+What he can do as a player, and what is still to come: `docs/player-checklist.md`.
 
 ## How it is laid out
 

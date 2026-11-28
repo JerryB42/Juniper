@@ -27,7 +27,9 @@
     "startWhenMissingAtMost": 0.15,
     "siteSearchRadius": 20,
     "lookWhenDone": true,
-    "maxMinutes": 45
+    "maxMinutes": 45,
+    "reviewFixes": true,
+    "reviewFixesPerDay": 3
   },
   "research": {
     "enabled": true,
@@ -56,5 +58,32 @@
     "aliases": {
       "YourMinecraftName": "Kai"
     }
+  },
+  "skills": {
+    "enabled": true,
+    "maxSkills": 40
+  },
+  "failures": {
+    "enabled": true
+  },
+  "map": {
+    "enabled": true,
+    "scanSeconds": 15,
+    "scanRadius": 24
+  },
+  "ladder": {
+    "enabled": true
+  },
+  "rules": {
+    "enabled": true,
+    "maxRules": 20
+  },
+  "scaffold": {
+    "enabled": true,
+    "auto": true
+  },
+  "signs": {
+    "enabled": true,
+    "perDay": 6
   }
 }

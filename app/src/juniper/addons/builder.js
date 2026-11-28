@@ -23,6 +23,7 @@ import {
     facingRule, itemForBlock, slugify, parseState
 } from './blueprint.js';
 import { placeGuards } from '../home.js';
+import * as spend from '../spend.js';
 
 const FLOOR_ONLY = /carpet$|pressure_plate$|^rail$|_rail$|^redstone_wire$|^snow$|_sapling$|^torch$|^soul_torch$|^redstone_torch$|^copper_torch$|^flower_pot$|^candle$|_candle$|^lily_pad$|^dandelion$|^poppy$|^blue_orchid$|^allium$|^azure_bluet$|_tulip$|^oxeye_daisy$|^cornflower$|^lily_of_the_valley$|^short_grass$|^fern$|_mushroom$|^sweet_berry_bush$|^sugar_cane$|^bamboo$|^cactus$/;
 const ATTACHED = /torch$|lantern$|_door$|_trapdoor$|^ladder$|_sign$|_banner$|_button$|^lever$|carpet$|pressure_plate$|_bed$|flower_pot$|_rail$|^rail$|_head$|_skull$|candle$|^tripwire_hook$|^chain$|^lightning_rod$|^end_rod$|_sapling$|^painting$/;
@@ -250,10 +251,16 @@ export class Builder {
         this.note(`Juniper ${done ? 'finished building' : 'worked on'} ${bp.name} at ${origin.x}, ${origin.y}, ${origin.z}: placed ${stats.placed} blocks${stats.failed ? `, ${stats.failed} placements failed` : ''}${wrong.length ? `, ${wrong.length} blocks still wrong` : ''}.`);
 
         if (done && this.cfg.lookWhenDone) {
-            const opinion = await this.lookAtBuild(bp, plan).catch(err => { console.warn('[juniper] could not look at the build:', err.message); return null; });
+            const look = await this.lookAtBuild(bp, plan).catch(err => { console.warn('[juniper] could not look at the build:', err.message); return null; });
+            const opinion = typeof look === 'string' ? look : look?.opinion;
             if (opinion) {
                 report += ` You stepped back and looked at it: ${opinion}`;
                 this.note(`Juniper looked at ${bp.name}: ${opinion}`);
+            }
+            // Something looks off: change the plan a little and fix it in place (once per build).
+            if (look && typeof look === 'object' && !look.looksGood && look.change) {
+                const fixed = await this.fixFromReview(bp, look.change).catch(err => { if (err.stopped) throw err; console.warn('[juniper] build review fix failed:', err.message); return null; });
+                if (fixed) report += ` ${fixed}`;
             }
         }
         return report;
@@ -743,7 +750,43 @@ export class Builder {
         const filename = await this.interruptible(camera.capture());
         const { readFileSync } = await import('node:fs');
         const buf = readFileSync(`${this.agent.vision_interpreter.fp}/${filename}.jpg`);
+        if (typeof this.designer.review === 'function') return await this.interruptible(this.designer.review(bp, buf));
         return await this.interruptible(this.designer.judge(bp, buf));
+    }
+
+    // ------------------------------------------------------------------ review
+    // One small redesign from what he saw, same size, then build the
+    // difference at the same spot. Not for schematics (they are exact copies),
+    // at most cfg.reviewFixesPerDay a day, and never over the daily budget.
+    async fixFromReview(bp, change) {
+        if (this.reviewing || bp.source?.type === 'schematic' || this.cfg.reviewFixes === false) return null;
+        if (!this.reviewBudget()) return null;
+        this.reviewing = true;
+        try {
+            this.log(`Fixing ${bp.name}: ${change}`);
+            const result = await this.interruptible(this.designer.design(`Fix this in the build: ${change}. Keep the same size and footprint.`, { existing: bp }));
+            this.checkStop();
+            const nb = result.blueprint;
+            const a = dims(bp), b = dims(nb);
+            if (a.x !== b.x || a.y !== b.y || a.z !== b.z) return 'You thought about a fix, but it would change the size, so you left it as it is.';
+            nb.id = bp.id; nb.name = bp.name; nb.created = bp.created; nb.replaces = true;
+            nb.revised = new Date().toISOString();
+            this.store.save(nb); delete nb.replaces;
+            this.store.saveBuild(bp.id, { status: 'building' });
+            this.note(`Juniper decided to improve ${bp.name}: ${change}`);
+            const again = await this._build(bp.id);
+            return again ? `You improved it: ${change}. ${again}` : null;
+        } finally { this.reviewing = false; }
+    }
+
+    reviewBudget() {
+        const max = this.cfg.reviewFixesPerDay ?? 3;
+        const d = new Date().toISOString().slice(0, 10);
+        this.reviewDay = this.reviewDay?.day === d ? this.reviewDay : { day: d, n: 0 };
+        if (this.reviewDay.n >= max) return false;
+        if (spend.overBudget()) return false;
+        this.reviewDay.n++;
+        return true;
     }
 
     // ------------------------------------------------------------------ crafting

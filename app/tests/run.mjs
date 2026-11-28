@@ -10,6 +10,8 @@ const suites = [
     ['add-on units', ['tests/addons/units.mjs', addons]],
     ['blueprint units', ['tests/addons/blueprint_units.mjs', addons]],
     ['build ideas, schematics, chat memory', ['tests/addons/round3_units.mjs']],
+    ['skill library, failures, map, long road, build review', ['tests/addons/learning_units.mjs']],
+    ['rules from Kai, scaffold cleanup, signs', ['tests/addons/teach_units.mjs']],
     ['Discord service', ['../discord/test.mjs']],
 ];
 if (process.argv.includes('--e2e')) suites.push(['join a fake server and chat', ['tests/e2e_spawn.mjs']]);

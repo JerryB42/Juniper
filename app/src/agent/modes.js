@@ -334,6 +334,8 @@ const modes_map = {};
 for (let mode of modes_list) {
     modes_map[mode.name] = mode;
 }
+// Juniper: lets his add-ons watch a mode (like unstuck) without changing it here.
+export const juniperModes = modes_map;
 
 class ModeController {
     /*

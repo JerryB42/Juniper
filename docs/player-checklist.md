@@ -1,0 +1,161 @@
+# What a normal player does, and what Juniper can do
+
+Minecraft Java 1.21.6, survival. The list follows the game's advancements (Story, Nether, The End, Adventure, Husbandry) plus the everyday things players do that no advancement covers. Juniper always picks what he does; each line only says whether he knows how.
+
+- ✅ he can do it with his own commands
+- 🟡 only by writing his own code on the spot (`!newAction`), so it often fails
+- ❌ not yet
+- The letter is the release that adds it.
+
+## Getting started
+
+| What | Now | Release |
+|---|---|---|
+| Chop trees, gather dirt, stone, sand | ✅ `!collectBlocks` | |
+| Craft tools, weapons, armor, blocks, food | ✅ `!craftRecipe` (any recipe, with a crafting plan) | |
+| Smelt ore, cook food, make glass, charcoal, bricks | ✅ `!smeltItem` | |
+| Eat, equip armor and tools, drop items | ✅ `!consume`, `!equip`, `!discard` | |
+| Chests: store, take, remember what is where | ✅ `!putInChest`, `!takeFromChest`, `!myChests` | |
+| Sleep in a bed, skip the night, home and respawn | ✅ bedtime, `!goToBed`, `!setHome` | |
+| Torches in dark places | ✅ his torch mode | |
+| Pick up drops | ✅ | |
+| Doors, buttons, levers | ✅ `!useOn`, doors while walking | |
+| Signs with his own words | ✅ `!placeSign` | B |
+| Clean up blocks he placed to climb or cross gaps | ✅ automatic, `!cleanUpScaffold` | B |
+| Learn rules Kai teaches him | ✅ `!learnRule`, `/lessons` | B |
+
+## Building
+
+| What | Now | Release |
+|---|---|---|
+| Plan and build houses and builds properly | ✅ `!buildBlueprint` (Claude plans, he places every block) | |
+| Look at his build and fix what looks off | ✅ build review | B |
+| Build from schematic files | ✅ `!buildSchematic` | |
+| Ideas from real builds on the web | ✅ build research | |
+
+## Mining and fighting
+
+| What | Now | Release |
+|---|---|---|
+| Mine ore with the right pickaxe | ✅ `!collectBlocks` | |
+| Remember where ore, caves and portals are | ✅ map memory | B |
+| Fight with a sword, defend himself, run from danger | ✅ his self-defense and cowardice modes | |
+| Branch mining at diamond level, safely (torches, no digging straight down, water bucket for lava) | ❌ | F |
+| Block with a shield | ❌ | F |
+| Bow and crossbow, arrows, picking targets | ❌ | F |
+| Put out fire and cross lava with a water bucket, MLG landing | ❌ | F |
+| Wear the best armor he has without being told | 🟡 | F |
+
+## Farming and food
+
+| What | Now | Release |
+|---|---|---|
+| Till, plant and harvest wheat, carrots, potatoes, beetroot | 🟡 `tillAndSow` exists, no farm routine | C |
+| Replant, bone meal, a small farm by home with water | ❌ | C |
+| Sugar cane, pumpkins, melons, cocoa, berries, saplings | ❌ | C |
+| Cook and keep a stock of food | 🟡 | C |
+| Fishing with a rod | ❌ | D |
+| Cake, cookies, pies, stews | 🟡 `!craftRecipe` if he has the parts | C |
+| Honey and honeycomb (campfire under the nest) | ❌ | D |
+
+## Animals
+
+| What | Now | Release |
+|---|---|---|
+| Hunt for food and leather | ✅ his hunting mode | |
+| Breed cows, sheep, pigs, chickens; build pens; use leads | ❌ | D |
+| Shear sheep, milk cows, collect eggs | ❌ | D |
+| Tame wolves and cats, have them sit at home | ❌ | D |
+| Tame, saddle and ride a horse; wolf armor | ❌ | D |
+| Armadillo scutes, axolotls in a bucket, frogs | ❌ | D |
+| Happy ghast (raise one, ride it with a harness) | ❌ | L |
+
+## Exploring and adventures
+
+| What | Now | Release |
+|---|---|---|
+| Walk to places, follow players, go back to saved spots | ✅ | |
+| Choose and pack for a trip (food, torches, bed), come home or sleep out | ❌ | C |
+| Explore caves, find villages, ruins, shipwrecks, temples, loot chests | ❌ | C |
+| Boats | ❌ | C |
+| Maps and compass, recovery compass, lodestone | ❌ | J |
+| Archaeology: brushes, suspicious sand, decorated pots | ❌ | J |
+| Trial chambers: trial keys, vaults, the breeze, mace | ❌ | G |
+
+## Villages and trading
+
+| What | Now | Release |
+|---|---|---|
+| See and make villager trades | ✅ `!showVillagerTrades`, `!tradeWithVillager` | |
+| Give villagers jobs with work stations, librarians for books | ❌ | H |
+| Protect a village, iron golems, raids, Hero of the Village | ❌ | H |
+| Cure a zombie villager | ❌ | H |
+
+## Enchanting and brewing
+
+| What | Now | Release |
+|---|---|---|
+| Enchanting table with bookshelves, lapis, levels | ❌ | E |
+| Anvil: combine, repair, rename, books | ❌ | E |
+| Grindstone | ❌ | E |
+| Brewing: blaze powder, nether wart, potions he needs | ❌ | E |
+| Gather experience on purpose | ❌ | E |
+
+## The Nether
+
+| What | Now | Release |
+|---|---|---|
+| Get obsidian, build and light a portal | ❌ | E |
+| Short, safe Nether trips (gold armor for piglins, fire resistance, blocks) | ❌ | E |
+| Fortress: blaze rods, nether wart, wither skeletons | ❌ | G |
+| Bastions, piglin bartering with gold | ❌ | G |
+| Ancient debris, netherite, smithing table upgrades, armor trims | ❌ | G |
+| Striders over lava | ❌ | G |
+
+## The End
+
+| What | Now | Release |
+|---|---|---|
+| Eyes of ender, find the stronghold | ❌ | I |
+| Fill the end portal, fight the Ender Dragon | ❌ | I |
+| End cities, shulker boxes, elytra, fireworks | ❌ | I |
+
+## Home life and decoration
+
+| What | Now | Release |
+|---|---|---|
+| Item frames, armor stands, flower pots, lanterns, carpets, beds in colors | 🟡 as blocks in builds | J |
+| Banners and their patterns | ❌ | J |
+| Jukebox and music discs | ❌ | J |
+| Dye things, wool colors | 🟡 `!craftRecipe` | J |
+| Bookshelves, lecterns, writing in books | ❌ | J |
+
+## Getting around and redstone
+
+| What | Now | Release |
+|---|---|---|
+| Minecarts and rails | ❌ | K |
+| Pressure plates, simple redstone doors and lamps | ❌ | K |
+| Simple farms: auto sugar cane, chickens, a crafter | ❌ | K |
+| Nether highway to travel far | ❌ | K |
+
+## Late game
+
+| What | Now | Release |
+|---|---|---|
+| Summon and beat the Wither, beacon | ❌ | L |
+| Conduit, trident, totem of undying | ❌ | L |
+
+## Release order
+
+Already queued: **B** (learning features, rules from Kai, scaffold cleanup, signs), **C** (adventures, exploring, boats, farming), **D** (animals, fishing, horses), **E** (enchanting, anvil, grindstone, brewing, Nether portal and safe trips).
+
+Then, in the order of his long road (wood, stone, iron, diamonds, Nether, netherite, enchanting, End, dragon):
+
+- **F** Diamonds the safe way: branch mining, shield, bow and crossbow, water bucket tricks, best armor on.
+- **G** Deeper Nether: fortresses, bastions, bartering, ancient debris, netherite and smithing; trial chambers.
+- **H** Villages: jobs, librarians for enchanted books, golems, raids, curing.
+- **I** The End: stronghold, the Ender Dragon, End cities, elytra, shulker boxes.
+- **J** Home life: decorations, banners, music, maps and compass, archaeology, books.
+- **K** Getting around and redstone: rails, simple redstone, simple farms, Nether travel.
+- **L** Late game: the Wither, beacon, conduit, trident, totems, happy ghast.

@@ -152,6 +152,23 @@ export class Designer {
     }
 }
 
+// Look at the finished build and say whether something looks off, and if so
+// the one change to the blueprint that would fix it (used to fix it himself).
+Designer.prototype.review = async function (bp, jpegBuffer) {
+    const system = 'You look at a screenshot from inside Minecraft and help Juniper, an AI builder, review the build he just finished. Be honest and kind. ' +
+        'Say whether it looks right and good, and if something looks off (a gap, a floating block, a flat or missing roof, a wall that looks wrong, no windows, no light), the one change to the blueprint that would fix it most. ' +
+        'Keep the change small and inside the same footprint and height. Reply with only this JSON: ' +
+        '{"looks_good": true or false, "opinion": "at most 2 short sentences in plain words", "change": "the one change to make, or an empty string"}';
+    const content = [
+        { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: jpegBuffer.toString('base64') } },
+        { type: 'text', text: `The build should be: ${bp.name}. ${bp.description}` }
+    ];
+    const { text } = await this.call(system, content, { maxTokens: 2000, effort: 'low' });
+    let r;
+    try { r = parseJsonObject(text); } catch { return { looksGood: true, opinion: text.trim().slice(0, 300), change: '' }; }
+    return { looksGood: r.looks_good !== false, opinion: String(r.opinion || '').trim().slice(0, 300), change: String(r.change || '').trim().slice(0, 300) };
+};
+
 export function parseJsonObject(text) {
     const start = text.indexOf('{');
     const end = text.lastIndexOf('}');

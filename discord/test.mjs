@@ -53,7 +53,7 @@ const bridge = new DiscordBridge({
 bridge.start();
 await sleep(300);
 assert.equal(bridge.ready, true, 'bridge connected to the service');
-assert.deepEqual(globalThis.__cmds.map(c => c.name), ['status', 'where', 'diary', 'spend', 'pause', 'resume', 'restart', 'update']);
+assert.deepEqual(globalThis.__cmds.map(c => c.name), ['status', 'where', 'diary', 'spend', 'lessons', 'pause', 'resume', 'restart', 'update']);
 
 // Kai DMs -> Juniper -> reply on Discord
 let typing = 0;
@@ -85,10 +85,10 @@ assert.equal(await bridge.sendFromJuniper('I finished the cottage!'), 'You alrea
 console.log('ok - !messageKai sends once, no repeats');
 
 // slash commands
-const cmd = (name, user = KAI) => new Promise(resolve => {
+const cmd = (name, user = KAI, opts = {}) => new Promise(resolve => {
     const out = [];
     globalThis.__fake.emit('interactionCreate', {
-        isChatInputCommand: () => true, commandName: name, user: { id: user },
+        isChatInputCommand: () => true, commandName: name, user: { id: user }, options: { getInteger: k => opts[k] ?? null },
         reply: async x => { out.push(typeof x === 'string' ? x : x.content); resolve(out); }, followUp: async x => out.push(x),
     });
 });
@@ -99,7 +99,13 @@ await cmd('pause');
 assert.equal(JSON.parse(readFileSync(path.join(data, 'control.json'), 'utf8')).paused, true);
 await cmd('resume');
 assert.equal(JSON.parse(readFileSync(path.join(data, 'control.json'), 'utf8')).paused, false);
-console.log('ok - slash commands (status, diary, Kai only, pause/resume)');
+assert.match((await cmd('lessons'))[0], /doesn't have any rules/);
+writeFileSync(path.join(data, 'bots', 'Junie_Lantern', 'kai_rules.json'), JSON.stringify([{ rule: 'break the blocks I placed to climb' }, { rule: 'light up caves' }]));
+assert.match((await cmd('lessons'))[0], /1\. break the blocks.*\n2\. light up caves/s);
+assert.match((await cmd('lessons', KAI, { remove: 1 }))[0], /Took away: "break the blocks I placed to climb".*\n.*1\. light up caves/s);
+assert.equal(JSON.parse(readFileSync(path.join(data, 'bots', 'Junie_Lantern', 'kai_rules.json'), 'utf8')).length, 1);
+assert.match((await cmd('lessons', KAI, { remove: 5 }))[0], /no rule 5/);
+console.log('ok - slash commands (status, diary, lessons, Kai only, pause/resume)');
 
 // /update result is sent to Kai once
 writeFileSync(path.join(data, 'last-update.json'), JSON.stringify({ ok: true, notify: true, notified: false, summary: "Updated to v0.1.1. He's back in the world." }));
