@@ -47,12 +47,13 @@ import { trialCommands, TRIAL_HINT, DEFAULTS as TRIAL_DEFAULTS } from './trials.
 import { villageCommands, VILLAGE_HINT, DEFAULTS as VILLAGE_DEFAULTS } from './villages.js';
 import { endCommands, END_HINT, DEFAULTS as END_DEFAULTS } from './the_end.js';
 import { homeLifeCommands, HOME_LIFE_HINT, DEFAULTS as HOME_LIFE_DEFAULTS } from './home_life.js';
+import { redstoneCommands, REDSTONE_HINT, DEFAULTS as REDSTONE_DEFAULTS } from './redstone_travel.js';
 import { startPracticeWatch } from '../practice.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 // add-ons that play the game; their commands all share the skills module
-const PLAY_ADDONS = ['trips', 'farming', 'animals', 'magic', 'nether', 'mining', 'combat', 'fortress', 'trials', 'villages', 'end', 'homeLife'];
+const PLAY_ADDONS = ['trips', 'farming', 'animals', 'magic', 'nether', 'mining', 'combat', 'fortress', 'trials', 'villages', 'end', 'homeLife', 'redstone'];
 
 const DEFAULT_CONFIG = {
     dreams: {
@@ -113,6 +114,7 @@ const DEFAULT_CONFIG = {
     villages: { ...VILLAGE_DEFAULTS },
     end: { ...END_DEFAULTS },
     homeLife: { ...HOME_LIFE_DEFAULTS },
+    redstone: { ...REDSTONE_DEFAULTS },
     // `juniper practice`: drills in the helper plugin's practice world, only when Kai starts one
     practice: { enabled: true },
     // !stay never lasts forever: he goes back to his own life after a while
@@ -424,6 +426,7 @@ export async function installJuniperAddons(root, overrides = {}) {
             const notOnBase = pos => onFarm(pos) || placeGuards.some(g => g(pos));
             if (cfg.villages.enabled) for (const c of villageCommands({ getSkills: () => skillsMod, isProtectedPos: notOnBase, cfg: cfg.villages })) commands.__juniperAddCommand(c);
             if (cfg.homeLife.enabled) for (const c of homeLifeCommands({ getSkills: () => skillsMod, isProtectedPos: notOnBase, cfg: cfg.homeLife })) commands.__juniperAddCommand(c);
+            if (cfg.redstone.enabled) for (const c of redstoneCommands({ getSkills: () => skillsMod, getNetherLog: () => state.nether, getMap: () => state.map, getHome, isProtectedPos: notOnBase, cfg: cfg.redstone })) commands.__juniperAddCommand(c);
             if (cfg.end.enabled) for (const c of endCommands({ getSkills: () => skillsMod, getMap: () => state.map, isProtectedPos: notOnBase, cfg: cfg.end,
                 shoot: cfg.combat.enabled ? (agent, target, n, o = {}) => shootEntity(agent, target, n, { interrupted: () => !!agent.bot.interrupt_code, ...o }) : null })) commands.__juniperAddCommand(c);
         }
@@ -735,6 +738,7 @@ function buildPromptExtra(state, cfg) {
     const near = (names, r = 32) => !!bot?.entities && Object.values(bot.entities).some(e => e?.position && names.includes(e.name) && e.position.distanceTo(bot.entity.position) <= r);
     if (bot && cfg.villages?.enabled !== false && (near(['villager', 'zombie_villager', 'pillager', 'vindicator']) || has('iron_block') && has('carved_pumpkin'))) parts.push(VILLAGE_HINT);
     if (bot && cfg.homeLife?.enabled !== false && (bot.inventory.items().some(i => /^music_disc_|_dye$|^brush$|^writable_book$|^book$|^compass$|^glass_bottle$|^paper$/.test(i.name)) || near(['sheep'], 12))) parts.push(HOME_LIFE_HINT);
+    if (bot && cfg.redstone?.enabled !== false && (bot.inventory.items().some(i => /redstone|^rail$|powered_rail|minecart|sugar_cane|pressure_plate|^lever$/.test(i.name)) || (state.nether?.data?.links?.length || 0) > 0)) parts.push(REDSTONE_HINT);
     if (bot && cfg.end?.enabled !== false && (String(bot.game?.dimension || '').includes('end') || ['ender_eye', 'ender_pearl', 'blaze_rod', 'shulker_shell', 'elytra'].some(has) || state.map?.has?.('end portal', 'overworld'))) parts.push(END_HINT);
     if (bot && cfg.trials?.enabled !== false && (['trial_key', 'ominous_trial_key', 'heavy_core', 'breeze_rod'].some(has) || state.map?.has?.('trial chamber', 'overworld'))) parts.push(TRIAL_HINT);
     if (state.nether && bot) {
