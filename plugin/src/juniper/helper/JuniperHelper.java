@@ -17,6 +17,7 @@ import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerRegisterChannelEvent;
+import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 
 /**
@@ -26,6 +27,7 @@ import org.bukkit.plugin.java.JavaPlugin;
  */
 public final class JuniperHelper extends JavaPlugin implements Listener {
     private Core core;
+    private Practice practice;
 
     @Override
     public void onEnable() {
@@ -34,12 +36,21 @@ public final class JuniperHelper extends JavaPlugin implements Listener {
         catch (Exception e) { getLogger().warning("Could not read my files: " + e.getMessage()); }
         getServer().getMessenger().registerOutgoingPluginChannel(this, Core.CHANNEL);
         getServer().getPluginManager().registerEvents(this, this);
+        // the practice world is extra: if anything about it fails, protection still works
+        try {
+            practice = new Practice(this, core, this::tellJuniper);
+            getServer().getMessenger().registerIncomingPluginChannel(this, PracticeRules.CHANNEL, practice);
+        } catch (Throwable t) {
+            practice = null;
+            getLogger().warning("The practice world is off on this server: " + t);
+        }
         getLogger().info("Protecting builds from " + core.botName() + ". " + core.areas().size()
             + " protected area(s), " + core.placedCount() + " placed blocks remembered.");
     }
 
     @Override
     public void onDisable() {
+        try { if (practice != null) practice.shutdown(); } catch (Throwable t) { getLogger().warning("Practice: " + t); }
         if (core != null) core.savePlaced();
     }
 
@@ -101,6 +112,18 @@ public final class JuniperHelper extends JavaPlugin implements Listener {
     @EventHandler(priority = EventPriority.MONITOR)
     public void onJoin(PlayerJoinEvent e) {
         if (!core.isBot(e.getPlayer().getName())) tellJuniper(Core.presenceJson("join", e.getPlayer().getName()));
+        else if (practice != null) {
+            try { practice.onBotJoin(e.getPlayer()); } catch (Throwable t) { getLogger().warning("Practice: " + t); }
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH)
+    public void onRespawn(PlayerRespawnEvent e) {
+        if (practice == null || !core.isBot(e.getPlayer().getName())) return;
+        try {
+            org.bukkit.Location l = practice.respawnSpot();
+            if (l != null) e.setRespawnLocation(l);
+        } catch (Throwable t) { getLogger().warning("Practice: " + t); }
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -158,7 +181,15 @@ public final class JuniperHelper extends JavaPlugin implements Listener {
                 sender.sendMessage(core.placedCount() + " blocks placed by players are protected from " + core.botName() + ".");
                 return true;
             }
+            case "practice": {
+                if (practice == null) { sender.sendMessage("The practice world is off on this server."); return true; }
+                if (args.length >= 2 && args[1].equalsIgnoreCase("end")) sender.sendMessage(practice.forceEnd());
+                else sender.sendMessage(practice.active() ? "A practice run is going. /junie practice end puts " + core.botName() + "'s things back now."
+                    : "No practice run. Start one on the Juniper server with: juniper practice");
+                return true;
+            }
             default:
+                sender.sendMessage("/junie practice [end]  see or stop a practice run (his things go back)");
                 sender.sendMessage("/junie protect <name> [radius]  protect the area around you from " + core.botName());
                 sender.sendMessage("/junie unprotect <name>  remove a protected area");
                 sender.sendMessage("/junie areas  list protected areas");

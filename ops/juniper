@@ -11,6 +11,7 @@
 #   juniper doctor          check the setup
 #   juniper discord-setup   enter the Discord bot token and Kai's Discord user id
 #   juniper plugin          put the Juniper Helper plugin into the Minecraft server (AMP)
+#   juniper practice [RUNS] [--only a,b]  he practises his skills in a small practice world in the server (status, stop)
 #   juniper kai-name NAME   tell Juniper your Minecraft name, so he knows game-chat Kai is Discord Kai
 set -euo pipefail
 
@@ -318,6 +319,82 @@ cmd_plugin() {
     echo "Then, standing in your base in game: /junie protect base 32"
 }
 
+# Practice: he runs his skills over and over in the helper plugin's small flat
+# practice world inside the server, then everything is put back. No Claude calls.
+cmd_practice() {
+    case "${1:-}" in
+        status) practice_status; return ;;
+        stop)
+            js 'let s; try { s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")) } catch { } if (!s || s.state !== "running") { console.log("Nothing is practising right now."); process.exit(1) }' "$DATA/practice_status.json" || return 0
+            js 'require("fs").writeFileSync(process.argv[1], JSON.stringify({ at: new Date().toISOString() }))' "$DATA/practice_stop.json"
+            echo "He stops after the drill he is on, then gets his things and his spot back."
+            return ;;
+    esac
+    local runs=2 only=""
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --only) only="${2:-}"; shift 2 || shift ;;
+            --only=*) only="${1#--only=}"; shift ;;
+            ''|*[!0-9]*) die "usage: juniper practice [RUNS] [--only craft,fish] | juniper practice status | juniper practice stop" ;;
+            *) runs="$1"; shift ;;
+        esac
+    done
+    only="$(printf '%s' "$only" | tr -cd 'A-Za-z,')"
+    [ "$runs" -ge 1 ] && [ "$runs" -le 10 ] || die "runs must be 1 to 10"
+    js '
+    const fs = require("fs");
+    let h; try { h = JSON.parse(fs.readFileSync(process.argv[1], "utf8")) } catch { h = null }
+    const age = h ? (Date.now() - Date.parse(h.time)) / 1000 : 1e9;
+    if (age > 90) { console.error("juniper: he is not running right now. Start him with: juniper start"); process.exit(1) }
+    if (!h.connected) { console.error("juniper: he is not in the world right now. Try again in a minute."); process.exit(1) }
+    if (h.practicing) { console.error("juniper: he is already practising. See: juniper practice status"); process.exit(1) }
+    ' "$DATA/heartbeat.json" || exit 1
+    local id; id="$(date +%Y%m%d%H%M%S)"
+    js '
+    const fs = require("fs"); const [f, id, runs, only] = process.argv.slice(1);
+    fs.writeFileSync(f + ".tmp", JSON.stringify({ id, runs: +runs, only, at: new Date().toISOString() }));
+    fs.renameSync(f + ".tmp", f);
+    ' "$DATA/practice_request.json" "$id" "$runs" "$only"
+    echo "Practice starting: ${runs} run(s) of ${only:-every drill}."
+    echo "His own plans pause, the plugin saves his things and his spot, and puts them back at the end."
+    echo "You can close this; it keeps going. Check with: juniper practice status   Stop early: juniper practice stop"
+    js '
+    const fs = require("fs"); const [sf, rf, id] = process.argv.slice(1);
+    let last = "", t0 = Date.now();
+    const tick = () => {
+        let s = null; try { s = JSON.parse(fs.readFileSync(sf, "utf8")) } catch { }
+        if (!s || s.id !== id) {
+            if (Date.now() - t0 > 45000 && fs.existsSync(rf)) { console.log("He has not picked it up yet. Is he on the newest version? Run: juniper update"); process.exit(1) }
+            return;
+        }
+        if (s.state === "running") {
+            const line = s.drill ? `  ${s.drill} ${s.run}/${s.runs}  (${s.done} of ${s.total} done)` : "  setting up";
+            if (line !== last) { console.log(line); last = line }
+            return;
+        }
+        if (s.error) console.log("Problem: " + s.error);
+        if (s.report) {
+            console.log(`\nPassed ${s.pass} of ${s.runs}${s.stopped ? " (stopped early)" : ""}:`);
+            for (const l of s.summary || []) console.log("  " + l);
+            console.log(`\nFull report: ${s.report}`);
+        }
+        process.exit(s.state === "done" ? 0 : 1);
+    };
+    setInterval(tick, 3000); tick();
+    setTimeout(() => { console.log("Still practising. Check later with: juniper practice status"); process.exit(0) }, 90 * 60000);
+    ' "$DATA/practice_status.json" "$DATA/practice_request.json" "$id"
+}
+
+practice_status() {
+    js '
+    const fs = require("fs");
+    let s; try { s = JSON.parse(fs.readFileSync(process.argv[1], "utf8")) } catch { console.log("No practice run yet. Start one with: juniper practice"); process.exit() }
+    if (s.state === "running") { console.log(`Practising now${s.drill ? `: ${s.drill} ${s.run}/${s.runs} (${s.done} of ${s.total} done)` : ""}. Started ${s.started}.`); process.exit() }
+    console.log(`Last practice (${s.finished || s.started}): ${s.state}${s.error ? ", " + s.error : ""}.`);
+    if (s.report) { console.log(`Passed ${s.pass} of ${s.runs}${s.stopped ? " (stopped early)" : ""}:`); for (const l of s.summary || []) console.log("  " + l); console.log(`Full report: ${s.report}`) }
+    ' "$DATA/practice_status.json"
+}
+
 case "${1:-status}" in
     status) cmd_status ;;
     logs) shift; cmd_logs "$@" ;;
@@ -333,6 +410,7 @@ case "${1:-status}" in
     doctor) cmd_doctor ;;
     discord-setup) cmd_discord_setup ;;
     plugin) shift; cmd_plugin "$@" ;;
+    practice) shift; cmd_practice "$@" ;;
     kai-name) shift; cmd_kai_name "$@" ;;
     version) version_of "$CURRENT" ;;
     help|-h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' ;;

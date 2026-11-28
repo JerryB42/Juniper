@@ -4,12 +4,14 @@
 //   {type:'blocked', reason, dimension, x, y, z, block}       the server stopped him
 //   {type:'advancement', player, key}                         someone earned one
 //   {type:'join'|'leave', player}
+//   {type:'practice', id, op, ok, error?, x?, y?, z?}            answer to a practice step (see practice.js)
 // Without the plugin nothing here happens and Juniper works as before.
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'fs';
 import path from 'path';
 import { breakGuards, placeGuards } from './home.js';
 
 export const CHANNEL = 'juniper:events';
+export const PRACTICE_CHANNEL = 'juniper:practice'; // Juniper -> plugin, only for `juniper practice`
 
 const TITLES = {
     'story/mine_stone': 'Stone Age', 'story/upgrade_tools': 'Getting an Upgrade', 'story/smelt_iron': 'Acquire Hardware',
@@ -47,6 +49,8 @@ export class ServerLink {
         this.connected = false;
         this.denied = new Set();
         this.earned = [];
+        this.practiceListeners = new Set();
+        this.sendPractice = null; // set once connected
         try { if (existsSync(this.file)) this.earned = JSON.parse(readFileSync(this.file, 'utf8')); } catch { this.earned = []; }
     }
 
@@ -137,11 +141,16 @@ export function installServerLink(agent, botDir) {
     const register = () => {
         try { client.registerChannel(CHANNEL, ['restBuffer', []], true); }
         catch (err) { console.warn('[juniper] could not listen for the helper plugin:', err.message); }
+        try {
+            client.registerChannel(PRACTICE_CHANNEL, ['restBuffer', []], true);
+            link.sendPractice = obj => client.writeChannel(PRACTICE_CHANNEL, Buffer.from(JSON.stringify(obj), 'utf8'));
+        } catch (err) { console.warn('[juniper] practice channel:', err.message); }
     };
     if (bot.entity) register(); else bot.once('spawn', register);
     client.on(CHANNEL, data => {
         let msg;
         try { msg = JSON.parse(Buffer.from(data).toString('utf8')); } catch { return; }
+        if (msg.type === 'practice') { for (const fn of link.practiceListeners) { try { fn(msg); } catch { } } return; }
         if (msg.type === 'areas' && !link.connected) console.log('[juniper] connected to the Juniper Helper plugin');
         const line = link.handle(msg);
         if (msg.type === 'areas') console.log(`[juniper] Kai's protected areas: ${link.areas.map(a => a.name).join(', ') || 'none'}`);

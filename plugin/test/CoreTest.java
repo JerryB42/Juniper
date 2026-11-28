@@ -1,6 +1,8 @@
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
 import juniper.helper.Core;
+import juniper.helper.PracticeRules;
 
 // Tests the helper's decisions without a server. Run by build.sh.
 public class CoreTest {
@@ -57,6 +59,38 @@ public class CoreTest {
         ok(d.areas().size() == 1 && "kai_area".equals(d.onBreak("Junie_Lantern", "world", 100, 64, 101)), "areas kept");
         ok("kai_build".equals(d.onBreak("Junie_Lantern", "world", 300, 64, 300)), "placed blocks kept");
         ok(d.unprotect("BASE") && d.areas().isEmpty(), "unprotect");
+
+        // practice world rules
+        int a0 = 0, a3 = 3;
+        ok(PracticeRules.arenaX(0) == 5000 && PracticeRules.arenaX(3) == 5192, "arena spacing");
+        ok(PracticeRules.arenaOf(5000, 0) == 0 && PracticeRules.arenaOf(5210, 5) == 3 && PracticeRules.arenaOf(5100, 0) == -1, "which patch");
+        ok(PracticeRules.arenaOf(0, 0) == -1 && PracticeRules.arenaOf(5000, 30) == -1, "outside every patch");
+        ok(PracticeRules.checkFill(a0, 4998, -60, -1, 5002, -59, 1, "stone") == null, "small stone fill ok");
+        ok(PracticeRules.checkFill(-1, 4998, -60, -1, 5002, -59, 1, "stone") != null, "no fill before a patch");
+        ok(PracticeRules.checkFill(a0, 4998, -60, -1, 5002, -59, 1, "tnt") != null, "tnt refused");
+        ok(PracticeRules.checkFill(a0, 4998, -60, -1, 5002, -59, 1, "lava") != null, "lava refused");
+        ok(PracticeRules.checkFill(a0, 4998, -64, -1, 5002, -64, 1, "air") != null, "bedrock stays");
+        ok(PracticeRules.checkFill(a0, 5000, -60, 0, 5030, -60, 0, "stone") != null, "outside the patch refused");
+        ok(PracticeRules.checkFill(a3, 5000, -60, 0, 5001, -60, 0, "stone") != null, "another patch refused");
+        ok(PracticeRules.checkFill(a0, 4980, -61, -20, 5020, -55, 20, "air") != null, "too big refused");
+        ok(PracticeRules.checkFill(a0, 4998, -63, -2, 5002, -62, 2, "minecraft:water") == null, "water pool ok");
+        ok(PracticeRules.checkGive("oak_log", 8) == null && PracticeRules.checkGive("minecraft:fishing_rod", 1) == null, "everyday items ok");
+        ok(PracticeRules.checkGive("diamond", 1) != null && PracticeRules.checkGive("ender_chest", 1) != null, "valuables refused");
+        ok(PracticeRules.checkGive("oak_log", 0) != null && PracticeRules.checkGive("oak_log", 999) != null, "counts limited");
+        ok(PracticeRules.checkSpawn(a0, "cow", 5003, -60, 0, 2) == null, "cows ok");
+        ok(PracticeRules.checkSpawn(a0, "zombie", 5003, -60, 0, 1) != null && PracticeRules.checkSpawn(a0, "wither", 5003, -60, 0, 1) != null, "monsters refused");
+        ok(PracticeRules.checkSpawn(a0, "cow", 5003, -60, 0, 9) != null && PracticeRules.checkSpawn(a0, "cow", 100, 64, 0, 1) != null, "spawn limits");
+        Map<String, Object> m = PracticeRules.parse("{\"id\": 7, \"op\":\"give\", \"item\":\"oak_log\", \"count\":4.0, \"x\":-3, \"ok\":true, \"n\":null}");
+        ok(PracticeRules.num(m, "id", 0) == 7 && "give".equals(PracticeRules.text(m, "op")) && PracticeRules.num(m, "count", 0) == 4 && PracticeRules.num(m, "x", 0) == -3, "json read");
+        ok(PracticeRules.num(m, "missing", 5) == 5 && PracticeRules.text(m, "count").isEmpty(), "json defaults");
+        boolean bad = false;
+        for (String j : new String[]{"[1]", "{\"a\":{\"b\":1}}", "{\"a\":1", "{\"a\":1} x", ""}) {
+            try { PracticeRules.parse(j); } catch (IllegalArgumentException ex) { continue; }
+            bad = true;
+        }
+        ok(!bad, "bad json refused");
+        ok(PracticeRules.reply(3, "arena", null, "\"x\":5000").equals("{\"type\":\"practice\",\"id\":3,\"op\":\"arena\",\"ok\":true,\"x\":5000}"), "reply ok");
+        ok(PracticeRules.reply(4, "give", "no \"way\"", null).contains("\"ok\":false,\"error\":\"no \\\"way\\\"\""), "reply error escaped");
         System.out.println("ok - " + n + " helper checks passed");
     }
 }

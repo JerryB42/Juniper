@@ -24,6 +24,7 @@ export function startHeartbeat(getAgent, { everyMs = 20_000 } = {}) {
             action: agent?.actions?.currentActionLabel || null,
             goal: agent?.self_prompter?.prompt || null,
             paused: !!agent?.juniperPaused,
+            practicing: !!agent?.juniperPracticing,
             spentTodayUsd: +spend.spentToday().toFixed(3),
             dailyBudgetUsd: spend.dailyBudget(),
         };

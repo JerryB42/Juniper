@@ -26,6 +26,7 @@ juniper spend         what Claude cost over the last week
 juniper doctor        check the setup
 juniper discord-setup enter the Discord bot token and Kai's Discord user id
 juniper plugin        put the Juniper Helper plugin into the Minecraft server (then restart it in AMP)
+juniper practice      he practises his skills in a small practice world (see Practice below)
 juniper kai-name NAME tell him your Minecraft name, so game-chat Kai and Discord Kai are one person to him
 ```
 
@@ -36,6 +37,21 @@ On Discord, Kai can use `/status /where /diary /screenshot /spend /lessons /paus
 Put `.schem` (WorldEdit), `.litematic` (Litematica) or `.nbt` (structure block) files in `/srv/juniper/data/schematics/`. In game he can list them with `!schematics` and build one with `!buildSchematic("name")`, block for block, the same careful way as his own blueprints. Up to 64 x 64 x 64 and 6,000 blocks by default. The files are only read as data; nothing in them is ever run.
 
 He can also fetch them himself: `!findSchematicsOnline("what")` searches planetminecraft.com and minecraft-schematics.com only, and `!downloadSchematic("address")` downloads one file from those sites over https (every redirect must stay on them), only `.schem`, `.litematic` or `.nbt`, at most 2 MB, 5 a day. Each file is read as block data straight away and thrown away if it isn't a build he can use. Turn it off with `"schematicDownloads": { "enabled": false }` in `data/config.json`.
+
+## Practice
+
+`juniper practice` has him run his skills over and over in a small flat practice world inside your own server, then puts everything back. It needs the Juniper Helper plugin 0.2.0 or newer (`juniper plugin`, then restart the server in AMP). No second server is started and no Claude is used.
+
+```
+juniper practice                  every drill, 2 runs each
+juniper practice 3 --only fish,craft
+juniper practice status           where it is, or how the last one went
+juniper practice stop             stop after the drill he is on
+```
+
+What happens: his own plans pause, the plugin saves his things, XP, health and spot, and loads the world `juniper_practice` (flat, peaceful, no mobs, always day). Each drill gets a fresh 41 x 41 patch far out at x 5000 and up, with only the items it needs. At the end he gets his things and his spot back, the world is unloaded and his plans carry on. If the server stops or crashes mid-run, he gets them back the next time he joins; an op can also force it with `/junie practice end`.
+
+Drills: pillar, oldPillar, bridge, walkAround, mineStone, chopTree, placeTorch, walkOut, craft, smelt, farm, pen, breed, tame, fish. The report goes to `data/reports/practice-*.txt` (the last 10 are kept). The same drills (except the last seven) also run without any server in `app/tests/practice/practice.mjs`.
 
 ## What he remembers
 

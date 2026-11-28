@@ -1,10 +1,12 @@
 # Juniper Helper (Paper 1.21 plugin)
 
-A small plugin for the Minecraft server, about 11 KB, with no scheduler and no database.
+A small plugin for the Minecraft server, about 24 KB, with no scheduler and no database.
 
 - **Protects Kai's builds from Juniper.** Juniper (the player named in `plugins/JuniperHelper/config.txt`, `Junie_Lantern` by default) can't break any block another player placed after the plugin was installed, and can't open those players' chests.
 - **Protected areas.** `/junie protect <name> [radius]` (default 32) protects a circle around where you stand, from bedrock to the sky. Juniper can't break, place or open containers there. Use it on your base, including what you built before the plugin was added. `/junie unprotect <name>`, `/junie areas`. Ops only.
 - **News for Juniper.** It tells his program about advancements (his and other players'), who joins and leaves, protected areas, and when the server stopped him. This goes over the plugin channel `juniper:events`, never in chat. His program then stays away from those blocks by itself.
+
+- **Practice world.** While `juniper practice` runs, Juniper's own connection can ask for a small flat world `juniper_practice` to be loaded, a fresh patch out at x 5000 and up, and a short fixed list of everyday items, blocks and farm animals inside his patch. His things, XP, health and spot are saved to `plugins/JuniperHelper/practice_save.yml` first and put back at the end, on his next join after a crash, or with `/junie practice end` (ops). Nothing in the main world changes. The world is unloaded when the run ends.
 
 Other players are never limited.
 

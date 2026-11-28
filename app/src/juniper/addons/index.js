@@ -38,6 +38,7 @@ import { screenshotCommand, SCREENSHOT_HINT, DEFAULTS as SCREENSHOT_DEFAULTS } f
 import { TripLog, installTrips, tripCommands, TRIP_HINT, DEFAULTS as TRIP_DEFAULTS } from './trips.js';
 import { FarmBook, farmCommands, findFarmSpot, FARM_HINT, DEFAULTS as FARM_DEFAULTS } from './farming.js';
 import { PenBook, animalCommands, spareAnimals, ANIMAL_HINT, DEFAULTS as ANIMAL_DEFAULTS } from './animals.js';
+import { startPracticeWatch } from '../practice.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -91,6 +92,8 @@ const DEFAULT_CONFIG = {
     trips: { ...TRIP_DEFAULTS },
     farming: { ...FARM_DEFAULTS },
     animals: { ...ANIMAL_DEFAULTS },
+    // `juniper practice`: drills in the helper plugin's practice world, only when Kai starts one
+    practice: { enabled: true },
     // !stay never lasts forever: he goes back to his own life after a while
     stay: { maxMinutes: 10, kaiMaxMinutes: 30 }
 };
@@ -466,6 +469,16 @@ async function startAddons(agent, state, cfg, root, getKey, addedCommand, overri
                 pickup: bot => skillsLib.pickupNearbyItems?.(bot),
                 sweepCenter: () => agent.juniperHome?.home || null,
             });
+        }
+        if (cfg.practice.enabled) {
+            const skillsLib = overrides.skills || await imp(root, 'src/agent/library/skills.js');
+            // practice runs are not his real life: no lessons from them, nothing for his map
+            if (state.failures) { const rec = state.failures.record.bind(state.failures); state.failures.record = (...a) => (agent.juniperPracticing ? null : rec(...a)); }
+            if (state.map) { const scan = state.map.scan.bind(state.map); state.map.scan = (...a) => (agent.juniperPracticing ? [] : scan(...a)); }
+            state.stopPractice = startPracticeWatch(() => agent, () => ({
+                skills: skillsLib, tracker: state.scaffold,
+                tidy: state.scaffoldRun ? opts => state.scaffoldRun(opts) : undefined,
+            }));
         }
         if (cfg.ladder.enabled) {
             state.ladder = new GoalLadder(botDir);
