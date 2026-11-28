@@ -47,6 +47,8 @@ Put `.schem` (WorldEdit) or `.litematic` (Litematica) files in `/srv/juniper/dat
 - His long road (`ladder.json`): wood, stone, iron, diamonds, the Nether, netherite, enchanting, the End, the dragon. He still picks what to do.
 - Blocks he placed just to climb or cross a gap (`scaffold.json`); he breaks the ones he can reach when he has a moment. Long bridges and tall pillars may not all come down, since he never breaks scaffold while standing on it.
 - Signs he put up (`signs.json`), a few a day at most.
+- Trips (`trips.json`): where he went, what he found and how it ended. A trip ends by itself when he gets home.
+- His farm (`farm.json`): the plots he planted, so he can harvest and replant them.
 
 What he can do as a player, and what is still to come: `docs/player-checklist.md`.
 

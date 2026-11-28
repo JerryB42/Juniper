@@ -124,6 +124,11 @@ export class Sleeper {
         let bed = this.nearestBed(32);
         if (bed) return bed;
         const saved = this.agent.memory_bank?.recallPlace?.('bed');
+        // On a trip with a bed in his bag he sleeps out instead of walking home in the dark.
+        if (this.agent.juniperOnTrip?.() && this.bedItem()) {
+            const far = !saved || bot.entity.position.distanceTo({ x: saved[0], y: saved[1], z: saved[2] }) > 48;
+            if (far) return await this.placeBed();
+        }
         if (saved) {
             const [x, y, z] = saved;
             if (bot.entity.position.distanceTo({ x, y, z }) < 200) {

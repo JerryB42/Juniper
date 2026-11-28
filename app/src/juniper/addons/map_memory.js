@@ -21,8 +21,13 @@ const BLOCKS = {
     obsidian: ['obsidian', 16],
     nether_portal: ['nether portal', 12], end_portal_frame: ['end portal', 24],
     spawner: ['spawner', 12], bell: ['village', 64],
+    trial_spawner: ['trial chamber', 40], vault: ['trial chamber', 40],
+    suspicious_sand: ['buried ruins', 24], suspicious_gravel: ['buried ruins', 24],
+    tripwire_hook: ['jungle temple', 24], chiseled_sandstone: ['desert temple', 24],
+    cobweb: ['mineshaft', 40],
     cave_air: ['cave', 48],
 };
+const STRUCTURES = new Set(['trial chamber', 'buried ruins', 'jungle temple', 'desert temple', 'mineshaft', 'spawner', 'village']);
 const COMMON = new Set(['iron', 'redstone', 'lapis', 'gold', 'obsidian']); // keep fewer of these
 
 const normDim = d => String(d || 'overworld').replace(/^minecraft:/, '');
@@ -98,16 +103,22 @@ export class MapMemory {
         const dim = bot.game?.dimension;
         const idOf = n => registry.blocksByName[n]?.id;
         const ids = Object.keys(BLOCKS).filter(n => n !== 'cave_air').map(idOf).filter(id => id != null);
+        // count: 60 can fill up with one kind; structures get their own look
         const found = [];
         let positions = [];
         try { positions = bot.findBlocks({ matching: ids, maxDistance: this.cfg.scanRadius, count: 60 }); } catch { positions = []; }
+        const structIds = Object.keys(BLOCKS).filter(n => STRUCTURES.has(BLOCKS[n][0])).map(idOf).filter(id => id != null);
+        if (structIds.length) { try { positions = positions.concat(bot.findBlocks({ matching: structIds, maxDistance: this.cfg.scanRadius, count: 40 })); } catch { } }
         // Caves on their own, so lots of cave air never crowds out the ores.
         const caveId = idOf('cave_air');
         if (caveId != null) {
             try { positions = positions.concat(bot.findBlocks({ matching: caveId, maxDistance: 16, count: 20 })); } catch { }
         }
-        const groups = new Map();
+        const groups = new Map(), seen = new Set();
         for (const pos of positions) {
+            const k = `${pos.x},${pos.y},${pos.z}`;
+            if (seen.has(k)) continue;
+            seen.add(k);
             const b = bot.blockAt(pos);
             const spec = b && BLOCKS[b.name];
             if (!spec) continue;
@@ -118,6 +129,9 @@ export class MapMemory {
         for (const [kind, { merge, list }] of groups) {
             if (kind === 'cave' && list.length < 12) continue; // a few pockets of cave air are not a cave
             if (kind === 'obsidian' && list.length < 4) continue;
+            // a few of these turn up in builds or by chance; a real structure has many
+            if (kind === 'desert temple' && list.length < 4) continue;
+            if (kind === 'mineshaft' && list.length < 5) continue;
             // the closest block of the group stands for it
             const here = bot.entity.position;
             const best = list.reduce((a, b) => (a.distanceTo(here) <= b.distanceTo(here) ? a : b));

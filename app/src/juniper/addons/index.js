@@ -35,6 +35,8 @@ import { KaiRules, ruleCommands, TEACH_HINT, DEFAULTS as RULE_DEFAULTS } from '.
 import { ScaffoldTracker, installScaffoldCleanup, scaffoldCommand, DEFAULTS as SCAFFOLD_DEFAULTS } from './scaffold.js';
 import { SignBook, signCommands, SIGN_HINT, DEFAULTS as SIGN_DEFAULTS } from './signs.js';
 import { screenshotCommand, SCREENSHOT_HINT, DEFAULTS as SCREENSHOT_DEFAULTS } from './screenshot.js';
+import { TripLog, installTrips, tripCommands, TRIP_HINT, DEFAULTS as TRIP_DEFAULTS } from './trips.js';
+import { FarmBook, farmCommands, FARM_HINT, DEFAULTS as FARM_DEFAULTS } from './farming.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -83,7 +85,11 @@ const DEFAULT_CONFIG = {
     rules: { ...RULE_DEFAULTS },
     scaffold: { ...SCAFFOLD_DEFAULTS },
     signs: { ...SIGN_DEFAULTS },
-    screenshots: { ...SCREENSHOT_DEFAULTS }
+    screenshots: { ...SCREENSHOT_DEFAULTS },
+    trips: { ...TRIP_DEFAULTS },
+    farming: { ...FARM_DEFAULTS },
+    // !stay never lasts forever: he goes back to his own life after a while
+    stay: { maxMinutes: 10, kaiMaxMinutes: 30 }
 };
 
 export function loadConfig(file = dataPath('config.json')) {
@@ -290,6 +296,30 @@ export async function installJuniperAddons(root, overrides = {}) {
             state.schematicCommands = ok.every(Boolean);
         }
         // Point his freehand coding toward the blueprint builder for buildings.
+        // !stay: capped (10 min, or 30 when Kai asked), and he still saves himself from lava, drowning or a fall.
+        const stayCmd = commands.getCommand?.('!stay');
+        if (stayCmd && !stayCmd.perform.__juniper) {
+            // Our own action (Mindcraft's runAsAction finds its label by the original
+            // perform function, so that one cannot be wrapped).
+            const skillsP = overrides.skills ? Promise.resolve(overrides.skills) : imp(root, 'src/agent/library/skills.js');
+            stayCmd.perform = async function (agent, seconds) {
+                const heard = state.people?.lastHeard;
+                const kai = heard && heard.person === 'Kai' && Date.now() - heard.at < 3 * 60_000;
+                const cap = (kai ? cfg.stay.kaiMaxMinutes : cfg.stay.maxMinutes) * 60;
+                const s = Number(seconds);
+                const capped = !Number.isFinite(s) || s < 0 || s > cap ? cap : s;
+                const sk = await skillsP;
+                const r = await agent.actions.runAction('action:stay', async () => {
+                    const t = setTimeout(() => { try { agent.bot.modes.unpause('self_preservation'); } catch { } }, 1500);
+                    try { await sk.stay(agent.bot, capped); } finally { clearTimeout(t); }
+                }, { timeout: -1, resume: false });
+                if (r?.interrupted && !r?.timedout) return;
+                const msg = typeof r === 'string' ? r : r?.message || '';
+                return capped !== s ? `${msg} You stayed ${Math.round(capped / 60)} minutes and can go back to your own plans now.`.trim() : msg;
+            };
+            stayCmd.perform.__juniper = true;
+            stayCmd.description = `Stay where you are for a while (at most ${cfg.stay.maxMinutes} minutes, or ${cfg.stay.kaiMaxMinutes} when Kai asks you to wait). Afterwards you go back to your own plans.`;
+        }
         const newAction = commands.getCommand?.('!newAction');
         if (newAction && !newAction.perform.__juniper) {
             const origPerform = newAction.perform;
@@ -326,6 +356,15 @@ export async function installJuniperAddons(root, overrides = {}) {
             let skillsMod = overrides.skills || null; skillsP.then(m => { skillsMod = m; }).catch(() => { });
             for (const c of signCommands({ getBook: () => state.signs, getSkills: () => skillsMod,
                 isProtected: pos => placeGuards.some(g => g(pos)), dayLog: () => state.dayLog })) commands.__juniperAddCommand(c);
+        }
+        if (cfg.trips.enabled || cfg.farming.enabled) {
+            const skillsP = overrides.skills ? Promise.resolve(overrides.skills) : imp(root, 'src/agent/library/skills.js');
+            let skillsMod = overrides.skills || null; skillsP.then(m => { skillsMod = m; }).catch(() => { });
+            const getHome = agent => agent.juniperHome?.home || null;
+            if (cfg.trips.enabled) for (const c of tripCommands({ getLog: () => state.trips, getMap: () => state.map, getHome, getSkills: () => skillsMod,
+                isProtected: block => breakGuards.some(g => g(block)), dayLog: () => state.dayLog, maxMinutes: cfg.trips.maxMinutes })) commands.__juniperAddCommand(c);
+            if (cfg.farming.enabled) for (const c of farmCommands({ getBook: () => state.farm, getSkills: () => skillsMod, getHome,
+                isProtectedPos: pos => placeGuards.some(g => g(pos)), isProtectedBlock: block => breakGuards.some(g => g(block)), maxMinutes: cfg.farming.maxMinutes })) commands.__juniperAddCommand(c);
         }
         if (cfg.people.enabled) commands.__juniperAddCommand({
             name: '!people',
@@ -385,6 +424,11 @@ async function startAddons(agent, state, cfg, root, getKey, addedCommand, overri
         }
         if (cfg.rules.enabled) state.rules = new KaiRules(botDir, cfg.rules);
         if (cfg.signs.enabled) state.signs = new SignBook(botDir, cfg.signs);
+        if (cfg.farming.enabled) state.farm = new FarmBook(botDir, cfg.farming);
+        if (cfg.trips.enabled) {
+            state.trips = new TripLog(botDir, cfg.trips);
+            installTrips(agent, state.trips, { getHome: () => agent.juniperHome?.home || null, dayLog: state.dayLog });
+        }
         if (cfg.scaffold.enabled) {
             state.scaffold = new ScaffoldTracker(botDir, cfg.scaffold);
             const skillsLib = overrides.skills || await imp(root, 'src/agent/library/skills.js');
@@ -575,6 +619,15 @@ function buildPromptExtra(state, cfg) {
     const scaf = state.scaffold?.promptLine(bot?.entity?.position, bot?.game?.dimension);
     if (scaf) parts.push(scaf);
     if (state.signs) parts.push(SIGN_HINT);
+    if (state.trips) {
+        parts.push(TRIP_HINT);
+        const trip = state.trips.promptLine(bot?.entity?.position, state.agent?.juniperHome?.home);
+        if (trip) parts.push(trip);
+    }
+    if (state.farm) {
+        parts.push(FARM_HINT);
+        try { const farm = state.farm.promptLine(bot); if (farm) parts.push(farm); } catch { }
+    }
     const trouble = state.failures?.promptLine();
     if (trouble) parts.push(trouble);
     if (state.ladder) parts.push(state.ladder.promptLine());

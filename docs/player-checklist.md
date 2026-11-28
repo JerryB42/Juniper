@@ -51,10 +51,10 @@ Minecraft Java 1.21.6, survival. The list follows the game's advancements (Story
 
 | What | Now | Release |
 |---|---|---|
-| Till, plant and harvest wheat, carrots, potatoes, beetroot | 🟡 `tillAndSow` exists, no farm routine | C |
-| Replant, bone meal, a small farm by home with water | ❌ | C |
-| Sugar cane, pumpkins, melons, cocoa, berries, saplings | ❌ | C |
-| Cook and keep a stock of food | 🟡 | C |
+| Till, plant and harvest wheat, carrots, potatoes, beetroot | ✅ `!makeFarm`, `!tendFarm` | C |
+| Replant, bone meal, a small farm by home with water | ✅ `!tendFarm(true)` uses bone meal | C |
+| Sugar cane, pumpkins, melons, berries, saplings, cactus | ✅ `!plant`, `!harvest` (cocoa not yet) | C |
+| Cook and keep a stock of food | 🟡 he cooks with the furnace; `!packForTrip` reminds him when food is low | C |
 | Fishing with a rod | ❌ | D |
 | Cake, cookies, pies, stews | 🟡 `!craftRecipe` if he has the parts | C |
 | Honey and honeycomb (campfire under the nest) | ❌ | D |
@@ -76,9 +76,9 @@ Minecraft Java 1.21.6, survival. The list follows the game's advancements (Story
 | What | Now | Release |
 |---|---|---|
 | Walk to places, follow players, go back to saved spots | ✅ | |
-| Choose and pack for a trip (food, torches, bed), come home or sleep out | ❌ | C |
-| Explore caves, find villages, ruins, shipwrecks, temples, loot chests | ❌ | C |
-| Boats | ❌ | C |
+| Choose and pack for a trip (food, torches, bed), come home or sleep out | ✅ `!packForTrip`, `!startTrip`, `!endTrip`, sleeps out on his own bed, `!packUpBed` | C |
+| Explore caves, find villages, ruins, shipwrecks, temples, loot chests | ✅ `!explore` stops at what he finds; `!lootChest` (never near home or with another player around). Shipwrecks are not spotted on their own yet | C |
+| Boats | ❌ his body (Mineflayer) cannot steer a boat yet, so he swims or bridges | later |
 | Maps and compass, recovery compass, lodestone | ❌ | J |
 | Archaeology: brushes, suspicious sand, decorated pots | ❌ | J |
 | Trial chambers: trial keys, vaults, the breeze, mace | ❌ | G |

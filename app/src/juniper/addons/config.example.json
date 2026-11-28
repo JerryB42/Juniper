@@ -90,5 +90,24 @@
     "enabled": true,
     "perDay": 20,
     "minSecondsApart": 20
+  },
+  "stay": {
+    "maxMinutes": 10,
+    "kaiMaxMinutes": 30
+  },
+  "trips": {
+    "enabled": true,
+    "maxDistance": 500,
+    "hop": 20,
+    "maxMinutes": 12,
+    "lowHealth": 8,
+    "lowFood": 6,
+    "homeMargin": 48
+  },
+  "farming": {
+    "enabled": true,
+    "maxPlots": 81,
+    "searchRadius": 20,
+    "maxMinutes": 6
   }
 }
