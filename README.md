@@ -68,6 +68,16 @@ Drills: pillar, oldPillar, bridge, walkAround, mineStone, chopTree, placeTorch, 
 
 Settings: `mining`, `combat`, `fortress` and `trials` in `data/config.json` (`"enabled": false` turns one off).
 
+## Villages, the End and the late game
+
+- Villages: `!giveVillagerJob` puts down a work station for a villager without a job, `!findLibrarianBook` looks for a librarian selling the book you want (it only swaps the lectern for a new librarian nobody has traded with), `!buildIronGolem`, `!defendVillage` fights raiders only, and `!cureZombieVillager` uses a weakness splash and a golden apple and never hits it.
+- The End: `!findStronghold` throws eyes of ender, `!fillEndPortal`, `!enterEnd` (he refuses until he has armor, a sword, a bow, arrows, blocks and food), `!fightDragon`, `!leaveEnd`, `!useEndGateway`, `!findEndCity`, `!lootEndCity` and `!packShulkerBox`.
+- Home life: `!writeBook`, `!playMusic`, `!dyeSheep`, `!makeMap`, `!setLodestone`, `!brushSuspicious`, `!collectHoney` (a campfire under the hive first).
+- Redstone and travel: `!buildLamp`, `!addDoorPlate`, `!plantSugarCane`, `!harvestSugarCane`, `!layRails`, `!rideMinecart`, `!travelByNether`, `!gatherXP`.
+- Late game: `!summonWither` and `!fightWither` (only in the Nether or the End, far from home, his portals and your protected areas), `!buildBeacon`, `!holdTotem`, `!huntDrowned`, `!brushArmadillo`, `!armorWolf`, `!catchAxolotl`, `!harnessHappyGhast`.
+
+Settings: `villages`, `end`, `homeLife`, `redstone` and `late` in `data/config.json`. None of this has been tried on a real server yet.
+
 ## What he remembers
 
 - His recent conversation and a short summary (`memory.json`), kept across restarts.

@@ -57,7 +57,7 @@ Minecraft Java 1.21.6, survival. The list follows the game's advancements (Story
 | Cook and keep a stock of food | 🟡 he cooks with the furnace; `!packForTrip` reminds him when food is low | C |
 | Fishing with a rod | ✅ `!goFishing` | D |
 | Cake, cookies, pies, stews | 🟡 `!craftRecipe` if he has the parts | C |
-| Honey and honeycomb (campfire under the nest) | ❌ | J |
+| Honey and honeycomb (campfire under the nest) | ✅ `!collectHoney` (puts a campfire under first, never takes honey without one) | J |
 
 ## Animals
 
@@ -67,9 +67,9 @@ Minecraft Java 1.21.6, survival. The list follows the game's advancements (Story
 | Breed cows, sheep, pigs, chickens; build pens; use leads | ✅ `!breedAnimals`, `!buildPen`, `!bringToPen` | D |
 | Shear sheep, milk cows, collect eggs | ✅ `!shearSheep`, `!milkCow`, eggs with `!pickupItems` | D |
 | Tame wolves and cats, have them sit at home | ✅ `!tameAnimal`, `!petsSit` | D |
-| Tame, saddle and ride a horse; wolf armor | 🟡 tames and saddles (`!tameAnimal("horse")`, `!saddleHorse`) and leads it; riding where he wants needs steering his body cannot do yet; wolf armor later | D |
-| Armadillo scutes, axolotls in a bucket, frogs | ❌ | L |
-| Happy ghast (raise one, ride it with a harness) | ❌ | L |
+| Tame, saddle and ride a horse; wolf armor | 🟡 tames and saddles (`!tameAnimal("horse")`, `!saddleHorse`) and leads it; riding where he wants needs steering his body cannot do yet; wolf armor ✅ `!armorWolf` | D / L |
+| Armadillo scutes, axolotls in a bucket, frogs | ✅ `!brushArmadillo`, `!catchAxolotl`; frogs 🟡 (`!breedAnimals` if he has slimeballs) | L |
+| Happy ghast (raise one, ride it with a harness) | 🟡 `!harnessHappyGhast` puts the harness on; flying it needs steering his body can't do yet | L |
 
 ## Exploring and adventures
 
@@ -79,8 +79,8 @@ Minecraft Java 1.21.6, survival. The list follows the game's advancements (Story
 | Choose and pack for a trip (food, torches, bed), come home or sleep out | ✅ `!packForTrip`, `!startTrip`, `!endTrip`, sleeps out on his own bed, `!packUpBed` | C |
 | Explore caves, find villages, ruins, shipwrecks, temples, loot chests | ✅ `!explore` stops at what he finds; `!lootChest` (never near home or with another player around). Shipwrecks are not spotted on their own yet | C |
 | Boats | ❌ his body (Mineflayer) cannot steer a boat yet, so he swims or bridges | later |
-| Maps and compass, recovery compass, lodestone | ❌ | J |
-| Archaeology: brushes, suspicious sand, decorated pots | ❌ | J |
+| Maps and compass, recovery compass, lodestone | ✅ `!makeMap`, `!setLodestone`; a recovery compass with `!craftRecipe`; hanging a map in a frame 🟡 | J |
+| Archaeology: brushes, suspicious sand, decorated pots | ✅ `!brushSuspicious` (sand and gravel); pots with `!craftRecipe` from sherds | J |
 | Trial chambers: trial keys, vaults, the breeze, mace | ✅ `!goToTrialChamber`, `!raidTrialChamber` (beats the waves, takes the keys, opens the vaults), `!openVaults`; the mace with `!craftRecipe` | G |
 
 ## Villages and trading
@@ -88,9 +88,9 @@ Minecraft Java 1.21.6, survival. The list follows the game's advancements (Story
 | What | Now | Release |
 |---|---|---|
 | See and make villager trades | ✅ `!showVillagerTrades`, `!tradeWithVillager` | |
-| Give villagers jobs with work stations, librarians for books | ❌ | H |
-| Protect a village, iron golems, raids, Hero of the Village | ❌ | H |
-| Cure a zombie villager | ❌ | H |
+| Give villagers jobs with work stations, librarians for books | ✅ `!giveVillagerJob`, `!findLibrarianBook` (swaps the lectern only for a new librarian nobody has traded with) | H |
+| Protect a village, iron golems, raids, Hero of the Village | ✅ `!buildIronGolem`, `!defendVillage` (raiders only, stops when hurt) | H |
+| Cure a zombie villager | ✅ `!cureZombieVillager` (weakness splash, golden apple, keeps it out of the sun, never hits it) | H |
 
 ## Enchanting and brewing
 
@@ -100,7 +100,7 @@ Minecraft Java 1.21.6, survival. The list follows the game's advancements (Story
 | Anvil: combine, repair, rename, books | ✅ `!useAnvil` | E |
 | Grindstone | ✅ `!useGrindstone` | E |
 | Brewing: blaze powder, nether wart, potions he needs | ✅ `!brewPotion` (15 potions, longer, stronger, splash) | E |
-| Gather experience on purpose | ❌ (he gets XP from mining, smelting and breeding; farming XP on purpose comes with mob farms) | K |
+| Gather experience on purpose | ✅ `!gatherXP` mines the ores that give XP (coal, lapis, redstone, quartz, diamond, emerald); mob farms not yet | K |
 
 ## The Nether
 
@@ -117,41 +117,41 @@ Minecraft Java 1.21.6, survival. The list follows the game's advancements (Story
 
 | What | Now | Release |
 |---|---|---|
-| Eyes of ender, find the stronghold | ❌ | I |
-| Fill the end portal, fight the Ender Dragon | ❌ | I |
-| End cities, shulker boxes, elytra, fireworks | ❌ | I |
+| Eyes of ender, find the stronghold | ✅ `!findStronghold` (throws eyes, walks where they point, digs down where they sink) | I |
+| Fill the end portal, fight the Ender Dragon | ✅ `!fillEndPortal`, `!enterEnd` (refuses until he has armor, a sword, a bow, arrows, blocks and food), `!fightDragon` (arrows for the crystals, sword when it perches, backs off when hurt); crystals in iron cages he skips and tells you | I |
+| End cities, shulker boxes, elytra, fireworks | ✅ `!leaveEnd`, `!useEndGateway`, `!findEndCity`, `!lootEndCity` (shulkers, chests, the elytra in the ship), `!packShulkerBox`; flying with the elytra 🟡 | I |
 
 ## Home life and decoration
 
 | What | Now | Release |
 |---|---|---|
-| Item frames, armor stands, flower pots, lanterns, carpets, beds in colors | 🟡 as blocks in builds | J |
-| Banners and their patterns | ❌ | J |
-| Jukebox and music discs | ❌ | J |
-| Dye things, wool colors | 🟡 `!craftRecipe` | J |
-| Bookshelves, lecterns, writing in books | ❌ | J |
+| Item frames, armor stands, flower pots, lanterns, carpets, beds in colors | 🟡 as blocks in builds, crafted with `!craftRecipe` | J |
+| Banners and their patterns | 🟡 plain and dyed banners with `!craftRecipe`; patterns on a loom not yet | J |
+| Jukebox and music discs | ✅ `!playMusic` | J |
+| Dye things, wool colors | ✅ `!dyeSheep`, dyed blocks with `!craftRecipe` | J |
+| Bookshelves, lecterns, writing in books | ✅ `!writeBook` (writes, signs, sets it open on a lectern); bookshelves with `!craftRecipe` | J |
 
 ## Getting around and redstone
 
 | What | Now | Release |
 |---|---|---|
-| Minecarts and rails | ❌ | K |
-| Pressure plates, simple redstone doors and lamps | ❌ | K |
-| Simple farms: auto sugar cane, chickens, a crafter | ❌ | K |
-| Nether highway to travel far | ❌ | K |
+| Minecarts and rails | ✅ `!layRails` (powered rails with redstone torches), `!rideMinecart`; turning corners on rails 🟡 | K |
+| Pressure plates, simple redstone doors and lamps | ✅ `!addDoorPlate`, `!buildLamp` | K |
+| Simple farms: auto sugar cane, chickens, a crafter | 🟡 `!plantSugarCane`, `!harvestSugarCane` (leaves the bottom piece); chickens with `!breedAnimals`; fully automatic farms not yet | K |
+| Nether highway to travel far | ✅ `!travelByNether` (walks an eighth of the way in the Nether and comes out through a portal he has, or builds one) | K |
 
 ## Late game
 
 | What | Now | Release |
 |---|---|---|
-| Summon and beat the Wither, beacon | ❌ | L |
-| Conduit, trident, totem of undying | ❌ | L |
+| Summon and beat the Wither, beacon | ✅ `!summonWither`, `!fightWither` (only in the Nether or the End, far from home, his portals and your protected areas), `!buildBeacon` | L |
+| Conduit, trident, totem of undying | ✅ `!huntDrowned` for a trident, `!holdTotem` (he holds one in big fights by himself); conduit 🟡 with `!craftRecipe`, no underwater base yet | L |
 
 ## Release order
 
-Already queued: **B** (learning features, rules from Kai, scaffold cleanup, signs), **C** (adventures, exploring, boats, farming), **D** (animals, fishing, horses), **E** (enchanting, anvil, grindstone, brewing, Nether portal and safe trips).
+All releases, B through L, are in. In order: **B** (learning features, rules from Kai, scaffold cleanup, signs), **C** (adventures, exploring, boats, farming), **D** (animals, fishing, horses), **E** (enchanting, anvil, grindstone, brewing, Nether portal and safe trips).
 
-Then, in the order of his long road (wood, stone, iron, diamonds, Nether, netherite, enchanting, End, dragon):
+then, in the order of his long road (wood, stone, iron, diamonds, Nether, netherite, enchanting, End, dragon):
 
 - **F** Diamonds the safe way: branch mining, shield, bow and crossbow, water bucket tricks, best armor on.
 - **G** Deeper Nether: fortresses, bastions, bartering, ancient debris, netherite and smithing; trial chambers.
