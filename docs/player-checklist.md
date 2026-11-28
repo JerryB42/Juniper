@@ -41,11 +41,11 @@ Minecraft Java 1.21.6, survival. The list follows the game's advancements (Story
 | Mine ore with the right pickaxe | ✅ `!collectBlocks` | |
 | Remember where ore, caves and portals are | ✅ map memory | B |
 | Fight with a sword, defend himself, run from danger | ✅ his self-defense and cowardice modes | |
-| Branch mining at diamond level, safely (torches, no digging straight down, water bucket for lava) | ❌ | F |
-| Block with a shield | ❌ | F |
-| Bow and crossbow, arrows, picking targets | ❌ | F |
-| Put out fire and cross lava with a water bucket, MLG landing | ❌ | F |
-| Wear the best armor he has without being told | 🟡 | F |
+| Branch mining at diamond level, safely (torches, no digging straight down, water bucket for lava) | ✅ `!branchMine`, `!leaveMine`: stairs down, stops at lava, water, holes, hurt or hungry; remembers his mines | F |
+| Block with a shield | ✅ raises it for arrows, fireballs and hissing creepers | F |
+| Bow and crossbow, arrows, picking targets | ✅ `!shootAt`, aims for the drop, never at pets, players or villagers | F |
+| Put out fire and cross lava with a water bucket, MLG landing | ✅ water landing on long falls; fire and lava from Mindcraft's self-preservation | F |
+| Wear the best armor he has without being told | ✅ checks every 15 s when idle, gold in the Nether, shield in the off hand | F |
 
 ## Farming and food
 

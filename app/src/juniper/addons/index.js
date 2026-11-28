@@ -40,6 +40,8 @@ import { FarmBook, farmCommands, findFarmSpot, FARM_HINT, DEFAULTS as FARM_DEFAU
 import { PenBook, animalCommands, spareAnimals, ANIMAL_HINT, DEFAULTS as ANIMAL_DEFAULTS } from './animals.js';
 import { magicCommands, magicPromptLine, MAGIC_HINT, DEFAULTS as MAGIC_DEFAULTS } from './magic.js';
 import { NetherLog, netherCommands, NETHER_HINT, DEFAULTS as NETHER_DEFAULTS } from './nether.js';
+import { MineBook, miningCommands, MINING_HINT, DEFAULTS as MINING_DEFAULTS } from './mining.js';
+import { combatCommands, installGearCheck, installShieldGuard, installWaterLanding, COMBAT_HINT, DEFAULTS as COMBAT_DEFAULTS } from './combat.js';
 import { startPracticeWatch } from '../practice.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -96,6 +98,8 @@ const DEFAULT_CONFIG = {
     animals: { ...ANIMAL_DEFAULTS },
     magic: { ...MAGIC_DEFAULTS },
     nether: { ...NETHER_DEFAULTS },
+    mining: { ...MINING_DEFAULTS },
+    combat: { ...COMBAT_DEFAULTS },
     // `juniper practice`: drills in the helper plugin's practice world, only when Kai starts one
     practice: { enabled: true },
     // !stay never lasts forever: he goes back to his own life after a while
@@ -383,7 +387,7 @@ export async function installJuniperAddons(root, overrides = {}) {
             for (const c of signCommands({ getBook: () => state.signs, getSkills: () => skillsMod,
                 isProtected: pos => placeGuards.some(g => g(pos)), dayLog: () => state.dayLog })) commands.__juniperAddCommand(c);
         }
-        if (cfg.trips.enabled || cfg.farming.enabled || cfg.animals.enabled || cfg.magic.enabled || cfg.nether.enabled) {
+        if (cfg.trips.enabled || cfg.farming.enabled || cfg.animals.enabled || cfg.magic.enabled || cfg.nether.enabled || cfg.mining.enabled || cfg.combat.enabled) {
             const skillsP = overrides.skills ? Promise.resolve(overrides.skills) : imp(root, 'src/agent/library/skills.js');
             let skillsMod = overrides.skills || null; skillsP.then(m => { skillsMod = m; }).catch(() => { });
             const getHome = agent => agent.juniperHome?.home || null;
@@ -398,6 +402,9 @@ export async function installJuniperAddons(root, overrides = {}) {
             if (cfg.magic.enabled) for (const c of magicCommands({ getSkills: () => skillsMod, cfg: cfg.magic })) commands.__juniperAddCommand(c);
             if (cfg.nether.enabled) for (const c of netherCommands({ getLog: () => state.nether, getSkills: () => skillsMod, getMap: () => state.map,
                 isProtectedPos: pos => onFarm(pos) || placeGuards.some(g => g(pos)), cfg: cfg.nether })) commands.__juniperAddCommand(c);
+            if (cfg.mining.enabled) for (const c of miningCommands({ getBook: () => state.mines, getSkills: () => skillsMod,
+                isProtectedPos: (pos, block) => onFarm(pos) || breakGuards.some(g => g(block || { position: pos, name: 'stone' })), cfg: cfg.mining })) commands.__juniperAddCommand(c);
+            if (cfg.combat.enabled) for (const c of combatCommands({ cfg: cfg.combat })) commands.__juniperAddCommand(c);
         }
         if (cfg.people.enabled) commands.__juniperAddCommand({
             name: '!people',
@@ -464,6 +471,15 @@ async function startAddons(agent, state, cfg, root, getKey, addedCommand, overri
         }
         if (cfg.magic.enabled) state.magic = true;
         if (cfg.nether.enabled) state.nether = new NetherLog(botDir);
+        if (cfg.mining.enabled) state.mines = new MineBook(botDir);
+        if (cfg.combat.enabled) {
+            const safe = fn => { try { return fn(); } catch (err) { console.warn('[juniper] combat setup:', err.message); return () => { }; } };
+            state.combatStops = [
+                safe(() => installGearCheck(agent, { everySeconds: cfg.combat.gearEverySeconds })),
+                cfg.combat.shield ? safe(() => installShieldGuard(agent)) : () => { },
+                cfg.combat.waterLanding && typeof agent.bot?.on === 'function' ? safe(() => installWaterLanding(agent)) : () => { },
+            ];
+        }
         if (cfg.trips.enabled) {
             state.trips = new TripLog(botDir, cfg.trips);
             installTrips(agent, state.trips, { getHome: () => agent.juniperHome?.home || null, dayLog: state.dayLog });
@@ -689,6 +705,12 @@ function buildPromptExtra(state, cfg) {
         const xp = magicPromptLine(bot);
         if (xp) parts.push(xp);
     }
+    if (state.mines && bot) {
+        const deep = (bot.entity?.position?.y ?? 64) < 20;
+        if (deep || (['iron_pickaxe', 'diamond_pickaxe', 'netherite_pickaxe'].some(has) && has('torch'))) parts.push(MINING_HINT);
+        try { const m = state.mines.promptLine(bot.entity?.position, bot.game?.dimension); if (m) parts.push(m); } catch { }
+    }
+    if (state.combatStops && bot && ['bow', 'crossbow', 'shield', 'water_bucket'].some(has)) parts.push(COMBAT_HINT);
     if (state.nether && bot) {
         const inNether = String(bot.game?.dimension || '').includes('nether');
         if (inNether || ['obsidian', 'flint_and_steel', 'fire_charge'].some(has) || state.nether.data.trips) parts.push(NETHER_HINT);

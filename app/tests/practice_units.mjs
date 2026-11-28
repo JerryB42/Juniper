@@ -63,7 +63,7 @@ function fakeWorld({ failOn = null, silentOn = null } = {}) {
 
 await t('the drill list', async () => {
     assert.deepEqual(pickDrills({ real: false }), ['pillar', 'oldPillar', 'bridge', 'walkAround', 'mineStone', 'chopTree', 'placeTorch', 'walkOut']);
-    for (const d of ['craft', 'smelt', 'farm', 'pen', 'breed', 'tame', 'fish', 'enchant', 'anvil', 'brew', 'portal']) assert.ok(pickDrills().includes(d) && DRILLS[d].real, d);
+    for (const d of ['craft', 'smelt', 'farm', 'pen', 'breed', 'tame', 'fish', 'enchant', 'anvil', 'brew', 'portal', 'tunnel']) assert.ok(pickDrills().includes(d) && DRILLS[d].real, d);
     assert.deepEqual(pickDrills({ only: 'fish, craft' }), ['craft', 'fish']);
 });
 

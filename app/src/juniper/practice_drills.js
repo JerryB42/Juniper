@@ -16,6 +16,7 @@ import { FarmBook, makeFarm, tendFarm, findFarmSpot } from './addons/farming.js'
 import { PenBook, buildPen, breed, tame, goFishing, BreedMemory, nearby, isBaby, isTamed } from './addons/animals.js';
 import { enchantItem, useAnvil, brewPotion } from './addons/magic.js';
 import { buildPortal } from './addons/nether.js';
+import { Miner, DIRS } from './addons/mining.js';
 
 const Vec3 = vec3.Vec3 || vec3;
 const SCAFFOLD = ['dirt', 'cobblestone'];
@@ -290,6 +291,22 @@ export const DRILLS = {
             let said = '';
             await c.action('action:buildNetherPortal', async () => { said = await buildPortal(c.agent, c.skills, { isProtected: () => false, interrupted: () => !!c.bot.interrupt_code }); });
             return [/built and lit/.test(String(said)), String(said).split('.')[0].slice(0, 100)];
+        }
+    },
+    // F: the same digging his branch mine does, through a stone hill with ore in its walls
+    tunnel: {
+        real: true, what: 'dig a lit tunnel through stone and take the ore in its walls',
+        async run(c) {
+            const o = await c.w.arena();
+            await c.w.give('stone_pickaxe', 1); await c.w.give('torch', 8);
+            await c.w.fill(o.x + 2, o.y, o.z - 3, o.x + 14, o.y + 3, o.z + 3, 'stone');
+            await c.w.fill(o.x + 5, o.y + 1, o.z - 1, o.x + 5, o.y + 1, o.z - 1, 'coal_ore');
+            await c.w.fill(o.x + 9, o.y, o.z + 1, o.x + 9, o.y, o.z + 1, 'iron_ore');
+            const m = new Miner(c.agent, c.skills, { interrupted: () => !!c.bot.interrupt_code, cfg: { torchEvery: 5 } });
+            await c.action('action:branchMine', () => m.tunnel(DIRS.east, 11));
+            const reached = Math.floor(c.bot.entity.position.x) >= o.x + 10;
+            const ok = reached && (m.found.coal || 0) >= 1 && (m.found.iron || 0) >= 1 && c.count('coal') >= 1 && c.count('raw_iron') >= 1;
+            return [ok, `${reached ? 'through' : `stopped at ${Math.floor(c.bot.entity.position.x) - o.x} blocks${m.stopWhy ? ' (' + m.stopWhy + ')' : ''}`}, found ${m.summary()}`];
         }
     },
 };

@@ -51,7 +51,17 @@ juniper practice stop             stop after the drill he is on
 
 What happens: his own plans pause, the plugin saves his things, XP, health and spot, and loads the world `juniper_practice` (flat, peaceful, no mobs, always day). Each drill gets a fresh 41 x 41 patch far out at x 5000 and up, with only the items it needs. At the end he gets his things and his spot back, the world is unloaded and his plans carry on. If the server stops or crashes mid-run, he gets them back the next time he joins; an op can also force it with `/junie practice end`.
 
-Drills: pillar, oldPillar, bridge, walkAround, mineStone, chopTree, placeTorch, walkOut, craft, smelt, farm, pen, breed, tame, fish, enchant, anvil, brew, portal (builds and lights one, never goes in). The report goes to `data/reports/practice-*.txt` (the last 10 are kept). The first eight also run without any server in `app/tests/practice/practice.mjs`.
+Drills: pillar, oldPillar, bridge, walkAround, mineStone, chopTree, placeTorch, walkOut, craft, smelt, farm, pen, breed, tame, fish, enchant, anvil, brew, portal (builds and lights one, never goes in), tunnel (digs a lit tunnel through a stone hill and takes the ore). The report goes to `data/reports/practice-*.txt` (the last 10 are kept). The first eight also run without any server in `app/tests/practice/practice.mjs`.
+
+## Mining and fighting
+
+- `!branchMine` digs stairs down to y -53 (never straight down), a straight tunnel with side branches every 4 blocks, a torch every 7, and takes every ore he sees in the walls. He stops at lava, water, a big drop, bedrock, your protected builds, or when he is hurt, hungry, out of torches or full. He needs a pickaxe and 6 torches. His mines are saved in `mines.json`, and `!leaveMine` takes him back up his stairs.
+- He puts on his best armor by himself every 15 seconds when he is idle (gold in the Nether, so piglins leave him alone), and a shield goes in his off hand.
+- He raises the shield for arrows, fireballs and hissing creepers.
+- On a long fall he pours water just before the ground and picks it back up.
+- `!shootAt` uses a bow or crossbow and aims for the arrow's drop. He never shoots players, pets, villagers or animals he keeps.
+
+Settings: `mining` and `combat` in `data/config.json` (`"enabled": false` turns one off).
 
 ## What he remembers
 
