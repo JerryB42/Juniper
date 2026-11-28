@@ -119,9 +119,24 @@ async function target() {
 
 async function sendToKai(text) {
     if (!ready) throw new Error('not connected to Discord');
+    stopTyping();
     const ch = await target();
     for (const part of splitForDiscord(text)) await ch.send(part);
 }
+
+// While Juniper is working out his answer, keep Discord's own "Juniper is
+// typing..." dots showing, like a person would. No extra message is posted.
+const TYPING_EVERY_MS = Number(process.env.JUNIPER_TYPING_MS) || 8000; // Discord shows it ~10 s
+const TYPING_MAX_MS = 90_000;
+let typingTimer = null;
+function startTyping(channel) {
+    stopTyping();
+    const until = Date.now() + TYPING_MAX_MS;
+    const tick = () => { try { channel?.sendTyping?.()?.catch?.(() => { }); } catch { } };
+    tick();
+    typingTimer = setInterval(() => { if (Date.now() > until) stopTyping(); else tick(); }, TYPING_EVERY_MS);
+}
+function stopTyping() { if (typingTimer) { clearInterval(typingTimer); typingTimer = null; } }
 
 const COMMANDS = [
     ['status', 'How Juniper is doing right now'],
@@ -218,7 +233,7 @@ async function startDiscord() {
         const text = String(m.content || '').trim();
         if (!text) return;
         pushInbox(text);
-        if (juniperOnline()) { try { m.channel?.sendTyping?.(); } catch { } }
+        if (juniperOnline()) startTyping(m.channel);
         else m.reply("Juniper isn't in the world right now (restarting, updating or the server is down). He'll read this when he's back.").catch(() => { });
     });
     await client.login(token);
@@ -262,4 +277,4 @@ startDiscord().catch(err => {
 });
 process.on('SIGTERM', () => { try { client?.destroy(); } catch { } process.exit(0); });
 
-export { statusText, spendText, lastDiaryEntry, setPaused, takeInbox, pushInbox, checkUpdateResult };
+export { stopTyping, statusText, spendText, lastDiaryEntry, setPaused, takeInbox, pushInbox, checkUpdateResult };

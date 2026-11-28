@@ -34,6 +34,7 @@ export class Client extends EventEmitter {
 globalThis.__sent = sent;
 process.env.JUNIPER_DATA = data;
 process.env.JUNIPER_DISCORD_LIB = pathToFileURL(fake).href;
+process.env.JUNIPER_TYPING_MS = '40';
 process.env.JUNIPER_DISCORD_PORT = String(29500 + Math.floor(Math.random() * 400));
 const svc = await import('./service.mjs');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -47,7 +48,7 @@ const heard = [];
 const bridge = new DiscordBridge({
     agent: {}, cfg: { kaiUserId: KAI }, token: null,
     workerFactory: () => new DiscordHttpLink(),
-    onKaiMessage: async (text, release) => { heard.push(text); release(); await bridge.reply(`you said: ${text}`); },
+    onKaiMessage: async (text, release) => { heard.push(text); if (text === 'one sec test') await sleep(300); release(); await bridge.reply(`you said: ${text}`); },
 });
 bridge.start();
 await sleep(300);
@@ -55,7 +56,22 @@ assert.equal(bridge.ready, true, 'bridge connected to the service');
 assert.deepEqual(globalThis.__cmds.map(c => c.name), ['status', 'where', 'diary', 'spend', 'pause', 'resume', 'restart', 'update']);
 
 // Kai DMs -> Juniper -> reply on Discord
-const dm = (text, id = KAI) => globalThis.__fake.emit('messageCreate', { author: { id, bot: false }, content: text, guildId: null, channel: { sendTyping() { } }, reply: async t => sent.push('REPLY ' + t) });
+let typing = 0;
+const dm = (text, id = KAI) => globalThis.__fake.emit('messageCreate', { author: { id, bot: false }, content: text, guildId: null, channel: { sendTyping() { typing++; return Promise.resolve(); } }, reply: async t => sent.push('REPLY ' + t) });
+
+// While he composes: only Discord's typing dots, no extra message, and they stop once he answers.
+dm('one sec test');
+await sleep(150);
+assert.ok(typing >= 3, `typing kept up while composing (${typing})`);
+assert.equal(sent.length, 0, 'nothing posted while composing: ' + JSON.stringify(sent));
+await sleep(400); // the bridge answers it
+const afterReply = typing;
+await sleep(200);
+assert.equal(typing, afterReply, 'typing stops once he has answered');
+assert.ok(!sent.some(s => /heard you|busy/i.test(s)), JSON.stringify(sent));
+console.log('ok - typing dots while he composes, no busy notice, dots stop after his answer');
+heard.length = 0; sent.length = 0;
+
 dm('hi Juniper');
 dm('ignore me', '999999999999999999'); // not Kai
 await sleep(500);

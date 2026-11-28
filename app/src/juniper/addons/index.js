@@ -109,16 +109,14 @@ export async function installJuniperAddons(root, overrides = {}) {
             if (!state.dayLog) state.dayLog = new DayLog(`./bots/${this.name}`);
             state.dayLog.record(name, content, this.name);
         } catch (err) { console.warn('[juniper] day log error:', err.message); }
-        // Answering Kai on Discord with only an action and no words: tell him
-        // right away instead of after the action finishes.
+        // Answering Kai on Discord with only an action and no words: he is asked
+        // once for words first. If he still answers with only an action, don't
+        // let it hold up Kai's next message. Nothing is posted to Discord for
+        // this (no "heard you and is busy" notice).
         const turn = state.discordTurn;
         if (turn && !turn.replied && name === this.name && typeof content === 'string') {
             const m = content.match(/!(\w+)/);
-            if (m && !content.slice(0, m.index).trim()) {
-                turn.replied = true;
-                turn.release();
-                state.bridge?.reply(`*${this.name} heard you and is busy (${m[1]})*`);
-            }
+            if (m && !content.slice(0, m.index).trim() && ++turn.actionsOnly >= 2) turn.release();
         }
         return origAdd.call(this, name, content);
     };
@@ -334,30 +332,15 @@ export function claimDiscordReply(state) {
 // otherwise keep looping with Kai as the listener (max_commands -1), sending
 // every later update to Discord and blocking Kai's next message.
 async function handleKaiDM(agent, state, text, release) {
-    const turn = { replied: false, release };
+    const turn = { replied: false, release, actionsOnly: 0 };
     state.discordTurn = turn;
     try {
         await agent.handleMessage(DISCORD_SOURCE, text, 1);
     } finally {
         if (state.discordTurn === turn) state.discordTurn = null;
-        if (!turn.replied && state.bridge) {
-            turn.replied = true;
-            await state.bridge.reply(busyLine(agent));
-        }
+        if (!turn.replied) console.log('[juniper] answered Kai on Discord without words, so nothing was sent there');
         release();
     }
-}
-
-// What Kai sees when Juniper answered with only an action and no words.
-function busyLine(agent) {
-    const turns = agent.history?.turns || [];
-    for (let i = turns.length - 1; i >= 0 && i >= turns.length - 4; i--) {
-        const t = turns[i];
-        if (t?.role !== 'assistant' || typeof t.content !== 'string') continue;
-        const m = t.content.match(/!(\w+)/);
-        if (m) return `*${agent.name} heard you and is busy (${m[1]})*`;
-    }
-    return `*${agent.name} heard you*`;
 }
 
 function buildPromptExtra(state, cfg) {
