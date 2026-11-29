@@ -6,12 +6,16 @@ import path from 'node:path';
 import { mkdtempSync, writeFileSync, readFileSync, mkdirSync, existsSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { EventEmitter } from 'node:events';
+import net from 'node:net';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const data = mkdtempSync(path.join(os.tmpdir(), 'juniper-discord-'));
 const KAI = '123456789012345678';
 writeFileSync(path.join(data, 'keys.json'), JSON.stringify({ DISCORD_BOT_TOKEN: 'fake' }));
 writeFileSync(path.join(data, 'config.json'), JSON.stringify({ discord: { kaiUserId: KAI } }));
+// a Minecraft port nothing listens on, so the test never depends on a real server running on this machine
+const freePort = await new Promise(r => { const srv = net.createServer().listen(0, '127.0.0.1', () => { const p = srv.address().port; srv.close(() => r(p)); }); });
+writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ port: freePort }));
 writeFileSync(path.join(data, 'heartbeat.json'), JSON.stringify({ time: new Date().toISOString(), connected: true, position: { x: 1, y: 64, z: 2 }, health: 20, food: 18, spentTodayUsd: 0.42, dailyBudgetUsd: 3 }));
 mkdirSync(path.join(data, 'bots', 'Junie_Lantern'), { recursive: true });
 writeFileSync(path.join(data, 'bots', 'Junie_Lantern', 'dream_diary.md'), '## Nov 27\nI dreamed of a lighthouse.\n');

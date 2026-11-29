@@ -314,6 +314,25 @@ cmd_kai_name() {
     echo "Saved: $name is Kai. Juniper restarts now."
 }
 
+# Several Minecraft servers in AMP (say Juniper's Home and a test one): take
+# the one on Juniper's port, then the one with "juniper" in its name.
+pick_mc_server() {
+    [ $# -eq 1 ] && { echo "$1"; return 0; }
+    local port d p m=() n=()
+    port="$(mc_port)"
+    for d in "$@"; do
+        p="$(sed -n 's/^server-port=//p' "$d/server.properties" 2>/dev/null | tr -d '\r' | head -1)"
+        [ "${p:-25565}" = "$port" ] && m+=("$d")
+    done
+    [ ${#m[@]} -eq 1 ] && { echo "${m[0]}"; return 0; }
+    [ ${#m[@]} -gt 1 ] || m=("$@")
+    for d in "${m[@]}"; do
+        case "$(basename "$(dirname "$d")" | tr '[:upper:]' '[:lower:]')" in *juniper*) n+=("$d") ;; esac
+    done
+    [ ${#n[@]} -eq 1 ] && { echo "${n[0]}"; return 0; }
+    return 1
+}
+
 # Copies the Juniper Helper plugin into the AMP Minecraft server's plugins folder.
 # It only takes effect after the server restarts (done by Kai in AMP).
 cmd_plugin() {
@@ -333,12 +352,12 @@ cmd_plugin() {
     if [ ${#servers[@]} -eq 0 ]; then
         die "couldn't find the AMP Minecraft server under $amp. Upload $jar into the server's plugins folder with AMP's File Manager instead."
     fi
-    if [ ${#servers[@]} -gt 1 ]; then
+    if ! dir="$(pick_mc_server "${servers[@]}")"; then
         echo "I found more than one Minecraft server. Run this again with the one you mean:"
         for d in "${servers[@]}"; do echo "  juniper plugin \"$(basename "$(dirname "$d")")\""; done
         exit 1
     fi
-    dir="${servers[0]}"
+    [ ${#servers[@]} -gt 1 ] && echo "Using the Minecraft server $(basename "$(dirname "$dir")") (for another one: juniper plugin NAME)"
     local owner; owner="$(stat -c '%U:%G' "$dir/server.properties")"
     mkdir -p "$dir/plugins"
     install -m 644 "$jar" "$dir/plugins/JuniperHelper.jar"
@@ -471,12 +490,12 @@ find_mc_server() {
     fi
     while IFS= read -r f; do servers+=("$(dirname "$f")"); done < <(find "$amp" -maxdepth 3 -path '*/Minecraft/server.properties' 2>/dev/null | sort)
     [ ${#servers[@]} -gt 0 ] || die "couldn't find the AMP Minecraft server under $amp"
-    if [ ${#servers[@]} -gt 1 ]; then
+    if ! d="$(pick_mc_server "${servers[@]}")"; then
         echo "I found more than one Minecraft server. Run this again with the one you mean:" >&2
         for d in "${servers[@]}"; do echo "  juniper reset --server \"$(basename "$(dirname "$d")")\"" >&2; done
         exit 1
     fi
-    echo "${servers[0]}"
+    echo "$d"
 }
 
 # A fresh start for Juniper and the world. Everything is moved into backup
@@ -504,7 +523,7 @@ cmd_reset() {
     level="$(sed -n 's/^level-name=//p' "$dir/server.properties" | tr -d '\r' | head -1)"
     local blank_level=0; [ -n "$level" ] || { blank_level=1; level=world; }
     seed="$(sed -n 's/^level-seed=//p' "$dir/server.properties" | tr -d '\r' | head -1)"
-    echo "This gives Juniper and the world a fresh start:"
+    echo "This gives Juniper and the world (the Minecraft server $(basename "$(dirname "$dir")")) a fresh start:"
     if [ $keep_rules = 1 ]; then
         echo "  - Juniper forgets everything: memories, chats, lessons, his home, chests, mines, blueprints and diary. Your rules for him are kept."
     else

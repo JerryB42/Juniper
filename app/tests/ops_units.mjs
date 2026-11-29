@@ -181,6 +181,24 @@ await t('juniper reset: only with the server stopped and RESET typed', async () 
     assert.ok(existsSync(path.join(x.data, 'bots', 'Junie_Lantern', 'memory.json')));
 });
 
+await t('two Minecraft servers in AMP: Juniper\'s Home is picked, a test server is left alone', async () => {
+    const x = base();
+    const test = path.join(x.b, 'amp', 'Test01', 'Minecraft');
+    mkdirSync(path.join(test, 'world'), { recursive: true });
+    writeFileSync(path.join(test, 'server.properties'), 'level-name=world\nserver-port=25566\n');
+    let r = await cli(x, ['reset', '--dry-run'], { FAKE_LISTEN: '8080' });
+    assert.match(r.out, /the Minecraft server JunipersHome01\)/, r.out + r.err);
+    // same port on both: the one named for Juniper
+    writeFileSync(path.join(test, 'server.properties'), 'level-name=world\n');
+    r = await cli(x, ['reset', '--dry-run'], { FAKE_LISTEN: '8080' });
+    assert.match(r.out, /JunipersHome01/);
+    // two that both could be his: ask
+    const other = path.join(x.b, 'amp', 'JuniperOld01', 'Minecraft'); mkdirSync(other, { recursive: true });
+    writeFileSync(path.join(other, 'server.properties'), 'level-name=world\n');
+    r = await cli(x, ['reset', '--dry-run'], { FAKE_LISTEN: '8080' });
+    assert.match(r.err + r.out, /more than one Minecraft server[\s\S]*--server "JuniperOld01"[\s\S]*--server "JunipersHome01"/);
+});
+
 await t('juniper reset: moves him and the worlds aside, keeps keys and settings, pauses the AMP watch', async () => {
     if (!root) return console.log('  (skipped: needs root)');
     const x = base();
