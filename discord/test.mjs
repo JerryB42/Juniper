@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
-import { mkdtempSync, writeFileSync, readFileSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, mkdirSync, existsSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { EventEmitter } from 'node:events';
 
@@ -40,6 +40,7 @@ writeFileSync(fakeCli, `#!/bin/sh\necho "$@" > ${JSON.stringify(path.join(data, 
 process.env.JUNIPER_CLI = fakeCli;
 process.env.JUNIPER_DISCORD_LIB = pathToFileURL(fake).href;
 process.env.JUNIPER_TYPING_MS = '40';
+process.env.JUNIPER_BRIDGE_FILES = '0';   // the test answers the files itself
 process.env.JUNIPER_DISCORD_PORT = String(29500 + Math.floor(Math.random() * 400));
 const svc = await import('./service.mjs');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -50,10 +51,11 @@ const app = path.resolve(here, '..', 'app');
 const { DiscordHttpLink } = await import(pathToFileURL(path.join(app, 'src/juniper/discord_http.js')).href);
 const { DiscordBridge } = await import(pathToFileURL(path.join(app, 'src/juniper/addons/discord_bridge.js')).href);
 const heard = [];
+const heardFiles = [];
 const bridge = new DiscordBridge({
     agent: {}, cfg: { kaiUserId: KAI }, token: null,
     workerFactory: () => new DiscordHttpLink(),
-    onKaiMessage: async (text, release) => { heard.push(text); if (text === 'one sec test') await sleep(300); release(); await bridge.reply(`you said: ${text}`); },
+    onKaiMessage: async (text, release, file) => { heard.push(text); if (file) heardFiles.push(file); if (text === 'one sec test') await sleep(300); release(); await bridge.reply(`you said: ${text}`); },
 });
 bridge.start();
 await sleep(300);
@@ -144,6 +146,81 @@ svc.checkUpdateResult(); svc.checkUpdateResult();
 await sleep(100);
 assert.equal(sent.filter(s => s.startsWith('Update done. Updated to v0.1.1')).length, 1, JSON.stringify(sent));
 console.log('ok - update result reaches Kai once');
+
+// /junie commands from the game: only with the key, only the listed commands
+{
+    const port = process.env.JUNIPER_DISCORD_PORT;
+    const cmd = async body => { const r = await fetch(`http://127.0.0.1:${port}/cmd`, { method: 'POST', body: JSON.stringify(body) }); return { code: r.status, ...(await r.json()) }; };
+    let r = await cmd({ key: 'x', args: ['status'] });
+    assert.equal(r.code, 403, 'no key file yet');
+    writeFileSync(path.join(data, 'ingame.key'), 'secretkey123\n');
+    r = await cmd({ key: 'wrong-key-12', args: ['status'], by: 'Hapry' });
+    assert.equal(r.code, 403);
+    r = await cmd({ key: 'secretkey123', args: ['status'], by: 'Hapry' });
+    assert.equal(r.code, 200); assert.equal(readFileSync(path.join(data, 'cli-args'), 'utf8').trim(), 'status');
+    r = await cmd({ key: 'secretkey123', args: ['amp-watch', 'off'] });
+    assert.equal(readFileSync(path.join(data, 'cli-args'), 'utf8').trim(), 'amp-watch off');
+    r = await cmd({ key: 'secretkey123', args: ['amp-watch', '; rm -rf /'] });
+    assert.equal(r.ok, false); assert.equal(readFileSync(path.join(data, 'cli-args'), 'utf8').trim(), 'amp-watch off', 'bad words never reach the command');
+    r = await cmd({ key: 'secretkey123', args: ['bash', '-c', 'id'] });
+    assert.equal(r.ok, false); assert.match(r.lines[0], /Unknown command/);
+    r = await cmd({ key: 'secretkey123', args: ['lessons'] });
+    assert.ok(r.ok);
+    r = await cmd({ key: 'secretkey123', args: ['reset', '--keep-rules'] });
+    assert.equal(readFileSync(path.join(data, 'cli-args'), 'utf8').trim(), 'reset --dry-run --keep-rules', 'reset in game first only shows what happens');
+    r = await cmd({ key: 'secretkey123', args: ['reset', 'arm', '--keep-rules'], by: 'Hapry' });
+    assert.ok(r.armed);
+    const armed = JSON.parse(readFileSync(path.join(data, 'reset-armed.json'), 'utf8'));
+    assert.equal(armed.keepRules, true); assert.equal(armed.by, 'Hapry');
+    // Minecraft isn't listening in the test, so the armed reset runs with --yes and Kai hears it
+    await svc.checkArmedReset();
+    assert.equal(readFileSync(path.join(data, 'cli-args'), 'utf8').trim(), 'reset --yes --keep-rules');
+    await sleep(50);
+    assert.ok(sent.some(s => String(s).startsWith('Reset done.')), JSON.stringify(sent));
+    assert.ok(!existsSync(path.join(data, 'reset-armed.json')), 'armed only once');
+    // the file way, for Minecraft in a container
+    const amp = path.join(data, 'amp'), box = path.join(amp, 'Juniper01', 'Minecraft', 'plugins', 'JuniperHelper', 'bridge');
+    mkdirSync(box, { recursive: true });
+    process.env.JUNIPER_AMP_DIR = amp;
+    writeFileSync(path.join(box, 'req-abc123.json'), JSON.stringify({ key: 'secretkey123', args: ['version'], by: 'Hapry' }));
+    writeFileSync(path.join(box, 'req-bad1.json'), JSON.stringify({ key: 'nope', args: ['version'] }));
+    await svc.answerFiles();
+    assert.ok(JSON.parse(readFileSync(path.join(box, 'res-abc123.json'), 'utf8')).ok);
+    assert.equal(JSON.parse(readFileSync(path.join(box, 'res-bad1.json'), 'utf8')).ok, false);
+    assert.ok(!existsSync(path.join(box, 'req-abc123.json')));
+    assert.equal(readFileSync(path.join(data, 'cli-args'), 'utf8').trim(), 'version');
+    console.log('ok - /junie commands from the game (key, allowed commands, reset only after confirm, file way)');
+}
+
+// Kai attaches a schematic: only from Discord's file servers, at most 2 MB,
+// and it reaches Juniper with the message.
+{
+    const realFetch = globalThis.fetch;
+    const asked = [];
+    globalThis.fetch = async (url, opts) => {
+        if (String(url).startsWith('https://cdn.discordapp.com/')) { asked.push(String(url)); return new Response(Buffer.from('SCHEMDATA')); }
+        return realFetch(url, opts);
+    };
+    const att = list => new Map(list.map((a, i) => [String(i), a]));
+    const withFiles = (text, files) => globalThis.__fake.emit('messageCreate', { author: { id: KAI, bot: false }, content: text, guildId: null, attachments: att(files),
+        channel: { sendTyping() { return Promise.resolve(); } }, reply: async t => sent.push('REPLY ' + t) });
+    assert.deepEqual(svc.schematicAttachments({ attachments: att([{ name: 'a.png' }, { name: 'Hut.schem' }]) }).map(a => a.name), ['Hut.schem']);
+    sent.length = 0;
+    withFiles('', [{ name: 'Cozy Hut.litematic', size: 9, url: 'https://cdn.discordapp.com/attachments/1/2/Cozy_Hut.litematic' }]);
+    await sleep(500);
+    assert.equal(heardFiles.length, 1, 'the file reached Juniper');
+    assert.equal(heardFiles[0].name, 'Cozy Hut.litematic');
+    assert.equal(Buffer.from(heardFiles[0].data, 'base64').toString(), 'SCHEMDATA');
+    assert.match(heard.at(-1), /Kai sent you a schematic file on Discord: Cozy Hut\.litematic/);
+    withFiles('build this', [{ name: 'x.schem', size: 3_000_000, url: 'https://cdn.discordapp.com/a/x.schem' }, { name: 'y.schem', size: 5, url: 'https://evil.example/y.schem' }]);
+    await sleep(500);
+    assert.ok(sent.some(t => /couldn't take x\.schem: it is more than 2 MB/.test(t)));
+    assert.ok(sent.some(t => /couldn't take y\.schem: it did not come from Discord/.test(t)));
+    assert.equal(heard.at(-1), 'build this', 'the words still reach him');
+    assert.equal(asked.length, 1, 'nothing fetched from anywhere but Discord');
+    globalThis.fetch = realFetch;
+    console.log('ok - schematic files Kai attaches on Discord reach Juniper (Discord only, 2 MB at most)');
+}
 
 // offline: Kai is told, message waits
 writeFileSync(path.join(data, 'heartbeat.json'), JSON.stringify({ time: new Date(Date.now() - 600_000).toISOString(), connected: false }));

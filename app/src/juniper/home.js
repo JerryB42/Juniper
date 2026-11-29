@@ -56,6 +56,10 @@ export class HomeZone {
     // true when this block is home ground he should leave alone
     protects(block) {
         if (!block || !GROUND.has(block.name)) return false;
+        // mineflayer's findBlocks first asks about a block type with no place
+        // (to skip whole chunk sections). That crashed here, so every search
+        // for stone, dirt or sand failed and he couldn't see them at all.
+        if (!block.position) return false;
         if (this.isBuilding()) return false;
         if (this.placed.has(this.key(block.position))) return false;
         if (!this.inside(block.position)) return false;

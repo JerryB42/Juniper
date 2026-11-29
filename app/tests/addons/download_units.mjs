@@ -14,7 +14,8 @@ process.env.JUNIPER_DATA = data;
 const require = createRequire(import.meta.url);
 const nbt = require('prismarine-nbt');
 const mcData = require('minecraft-data')('1.21.6');
-const { SchematicDownloader, checkUrl, downloadLinks, SITES } = await import('../../src/juniper/addons/schematic_download.js');
+const { SchematicDownloader, checkUrl, downloadLinks, SITES, plainReason, SEND_INSTEAD } = await import('../../src/juniper/addons/schematic_download.js');
+const { takeSentSchematic } = await import('../../src/juniper/addons/index.js');
 
 let n = 0;
 const t = async (name, fn) => { await fn(); n++; console.log('ok -', name); };
@@ -112,6 +113,37 @@ await t('search: only the allowed sites, and only their addresses come back', as
     assert.deepEqual(bodies[0].tools[0].allowed_domains, SITES);
     for (let i = 0; i < 3; i++) await d.search('x');
     assert.match((await d.search('x')).error, /enough today/);
+});
+
+await t('a failed download is logged with the real cause, and he is told Kai can send the file', async () => {
+    const lines = [];
+    const d = new SchematicDownloader({ botDir: path.join(data, 'bot4'), dir, registry: mcData, sites: ['localhost'], allowHttp: true, log: l => lines.push(l),
+        fetchImpl: async () => new Response('blocked', { status: 403 }) });
+    const r = await d.download(`${base}/project/tiny-hut/`);
+    assert.match(r.error, /turned the download away \(it answered 403/);
+    assert.ok(r.error.endsWith(SEND_INSTEAD));
+    assert.ok(lines.some(l => /^\[schematics\] download failed from localhost: the site turned the download away/.test(l)));
+    const saved = JSON.parse((await import('node:fs')).readFileSync(path.join(data, 'bot4', 'schematic_downloads.json'), 'utf8'));
+    assert.equal(saved.lastError.host, 'localhost');
+    assert.match(saved.lastError.reason, /403/);
+    assert.match(plainReason('fetch failed'), /couldn't reach the site/);
+    assert.match(plainReason('the site answered 404'), /not there/);
+    assert.match(plainReason('The operation was aborted due to timeout'), /too long/);
+});
+
+await t('a file Kai sends on Discord is checked and kept, and he hears about it', async () => {
+    const d = new SchematicDownloader({ botDir: path.join(data, 'bot5'), dir, registry: mcData, log: () => { } });
+    const state = { getDownloader: async () => d };
+    const ok = await takeSentSchematic(state, { name: 'Kai Hut.nbt', data: hut.toString('base64') }, '(Kai sent you a schematic file on Discord: Kai Hut.nbt)', {});
+    assert.match(ok, /^\(Kai sent you a schematic file on Discord and you saved it as Kai_Hut\.nbt\. It is 2 x 1 and 1 tall, 2 blocks\. You can build it with !buildSchematic\("Kai_Hut"\)/);
+    assert.ok(readdirSync(dir).includes('Kai_Hut.nbt'));
+    const withWords = await takeSentSchematic(state, { name: 'Kai Hut.nbt', data: hut.toString('base64') }, 'build this by the lake', {});
+    assert.match(withWords, /^build this by the lake\n\(Kai sent you a schematic file on Discord and you saved it as Kai_Hut\.nbt/);
+    const bad = await takeSentSchematic(state, { name: 'junk.schem', data: Buffer.from('nope').toString('base64') }, '', {});
+    assert.match(bad, /couldn't use it: junk\.schem isn't a build you can use/);
+    assert.ok(!readdirSync(dir).includes('junk.schem'), 'a file that is not a build is not kept');
+    assert.equal(d.today().downloads, 0, "Kai's own files don't count toward the daily downloads");
+    assert.match(await takeSentSchematic({}, { name: 'a.schem', data: '' }, '', {}), /schematics are turned off/);
 });
 
 server.close();

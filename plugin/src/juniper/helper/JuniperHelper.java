@@ -28,6 +28,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 public final class JuniperHelper extends JavaPlugin implements Listener {
     private Core core;
     private Practice practice;
+    private Bridge bridge;
 
     @Override
     public void onEnable() {
@@ -36,6 +37,8 @@ public final class JuniperHelper extends JavaPlugin implements Listener {
         catch (Exception e) { getLogger().warning("Could not read my files: " + e.getMessage()); }
         getServer().getMessenger().registerOutgoingPluginChannel(this, Core.CHANNEL);
         getServer().getPluginManager().registerEvents(this, this);
+        bridge = new Bridge(getDataFolder().toPath());
+        for (Player p : getServer().getOnlinePlayers()) colorName(p);
         // the practice world is extra: if anything about it fails, protection still works
         try {
             practice = new Practice(this, core, this::tellJuniper);
@@ -109,6 +112,17 @@ public final class JuniperHelper extends JavaPlugin implements Listener {
         if (Core.isRealAdvancement(key)) tellJuniper(Core.advancementJson(e.getPlayer().getName(), key));
     }
 
+    /** Each player's name in chat gets the color of their dot on the locator bar. */
+    private void colorName(Player p) {
+        try {
+            p.displayName(net.kyori.adventure.text.Component.text(p.getName(),
+                net.kyori.adventure.text.format.TextColor.color(Bridge.locatorColor(p.getUniqueId()))));
+        } catch (Throwable t) { getLogger().warning("Chat color for " + p.getName() + ": " + t); }
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onJoinColor(PlayerJoinEvent e) { colorName(e.getPlayer()); }
+
     @EventHandler(priority = EventPriority.MONITOR)
     public void onJoin(PlayerJoinEvent e) {
         if (!core.isBot(e.getPlayer().getName())) tellJuniper(Core.presenceJson("join", e.getPlayer().getName()));
@@ -143,6 +157,7 @@ public final class JuniperHelper extends JavaPlugin implements Listener {
     // ------------------------------------------------------------ /junie
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if (!Bridge.isLocal(args)) { serverCommand(sender, args); return true; }
         String sub = args.length > 0 ? args[0].toLowerCase() : "help";
         switch (sub) {
             case "protect": {
@@ -189,11 +204,28 @@ public final class JuniperHelper extends JavaPlugin implements Listener {
                 return true;
             }
             default:
-                sender.sendMessage("/junie practice [end]  see or stop a practice run (his things go back)");
-                sender.sendMessage("/junie protect <name> [radius]  protect the area around you from " + core.botName());
-                sender.sendMessage("/junie unprotect <name>  remove a protected area");
-                sender.sendMessage("/junie areas  list protected areas");
+                for (String line : Bridge.help(core.botName())) sender.sendMessage(line);
                 return true;
         }
+    }
+
+    /** /junie status, update, reset ...: the same as the juniper command on the server. */
+    private void serverCommand(CommandSender sender, String[] args) {
+        if (!sender.isOp() || core.isBot(sender.getName())) { sender.sendMessage("Only server ops can use that."); return; }
+        Bridge.Plan plan = Bridge.plan(args);
+        if (plan.forward() == null) { for (String l : plan.say()) sender.sendMessage(l); return; }
+        sender.sendMessage("Asking the Juniper server...");
+        bridge.run(plan.forward(), sender.getName()).thenAccept(a -> {
+            for (String l : a.lines()) sender.sendMessage(l);
+            for (String l : plan.say()) sender.sendMessage(l);
+            if (plan.confirmedReset() && a.ok() && a.armed()) {
+                // stop Minecraft on the main thread; the server side does the reset once it has closed
+                getServer().getScheduler().runTask(this, () -> {
+                    for (Player p : getServer().getOnlinePlayers())
+                        p.kickPlayer("The world is being reset. Press Start on Juniper's Home in AMP when Discord says it's done.");
+                    getServer().getScheduler().runTaskLater(this, () -> getServer().shutdown(), 20L);
+                });
+            }
+        });
     }
 }

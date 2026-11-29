@@ -197,7 +197,7 @@ await t('juniper reset: moves him and the worlds aside, keeps keys and settings,
     assert.ok(existsSync(path.join(x.mc, old, 'JuniperHelper', 'areas.txt')));
     assert.ok(existsSync(path.join(x.mc, 'plugins/JuniperHelper/config.txt')), 'plugin settings stay');
     assert.ok(Number(readFileSync(path.join(x.data, '.amp-watch-paused-until'), 'utf8')) > Date.now() / 1000 + 3000);
-    assert.match(x.calls(), /systemctl stop juniper[\s\S]*systemctl start juniper/);
+    assert.match(x.calls(), /systemctl stop juniper[\s\S]*systemctl start --no-block juniper/);
     // --keep-rules
     const y = base();
     await cli(y, ['reset', '--keep-rules'], { FAKE_LISTEN: '8080' }, 'RESET\n');
@@ -211,6 +211,21 @@ await t('juniper reset warns about a fixed seed', async () => {
     writeFileSync(path.join(x.mc, 'server.properties'), 'level-name=world\nlevel-seed=12345\n');
     const r = await cli(x, ['reset'], { FAKE_LISTEN: '8080' }, 'no\n');
     assert.match(r.out, /fixed seed \(12345\)/);
+});
+
+await t('juniper reset: --dry-run only shows, --yes needs no typing, an empty Level Name is caught', async () => {
+    if (!root) return console.log('  (skipped: needs root)');
+    const x = base();
+    writeFileSync(path.join(x.mc, 'server.properties'), 'level-name=\nlevel-seed=\n');
+    let r = await cli(x, ['reset', '--dry-run'], { FAKE_LISTEN: '8080 25565' });
+    assert.equal(r.code, 0);
+    assert.match(r.out, /Level Name is empty/);
+    assert.ok(existsSync(path.join(x.mc, 'world')) && existsSync(path.join(x.data, 'bots')), 'dry run changes nothing');
+    r = await cli(x, ['reset', '--yes'], { FAKE_LISTEN: '8080' });
+    assert.equal(r.code, 0, r.out);
+    assert.ok(!existsSync(path.join(x.mc, 'world')), 'moved without typing RESET');
+    assert.match(r.out, /Before you press Start: Level Name is empty[\s\S]*Set it to: world/);
+    assert.match(r.out, /Done\./);
 });
 
 discord.close();

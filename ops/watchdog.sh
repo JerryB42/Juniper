@@ -22,7 +22,7 @@ read -r age connected < <(node -e '
 if [ "${age:-99999}" -gt 300 ]; then
     log "no heartbeat for ${age}s, restarting Juniper"
     rm -f "$STATE"
-    systemctl restart juniper
+    systemctl restart --no-block juniper
     exit 0
 fi
 
@@ -37,7 +37,7 @@ since=$(cat "$STATE")
 if [ $(( now - since )) -gt 900 ]; then
     log "server is up but Juniper has been out of the world for 15 minutes, restarting him"
     rm -f "$STATE"
-    systemctl restart juniper
+    systemctl restart --no-block juniper
 fi
 # Tell Kai's log when the box is short on memory (the usual cause of stutter).
 avail=$(awk '/MemAvailable/ {print int($2/1024)}' /proc/meminfo)

@@ -9,11 +9,16 @@ export class SelfPrompter {
         this.interrupt = false;
         this.prompt = '';
         this.idle_time = 0;
-        this.cooldown = 2000;
+        // Juniper: half a second between steps (was 2 s), so he keeps moving.
+        this.cooldown = parseInt(process.env.JUNIPER_STEP_GAP_MS) || 500;
+        this.stopReason = null;   // why it last stopped: 'goal-done', 'no-commands', 'stop'
+        this.stoppedAt = 0;
+        this.nudge = null;
     }
 
     start(prompt) {
         console.log('Self-prompting started.');
+        this.stopReason = null;
         if (!prompt) {
             if (!this.prompt)
                 return 'No prompt specified. Ignoring request.';
@@ -61,23 +66,38 @@ export class SelfPrompter {
         console.log('starting self-prompt loop')
         this.loop_active = true;
         let no_command_count = 0;
+        let nudges = 0;
         const MAX_NO_COMMAND = 3;
+        const MAX_NUDGES = 3;
         while (!this.interrupt) {
-            const msg = `You are self-prompting with the goal: '${this.prompt}'. Your next response MUST contain a command with this syntax: !commandName. Respond:`;
-            
+            const nudge = this.nudge ? ` ${this.nudge}` : '';
+            const msg = `You are self-prompting with the goal: '${this.prompt}'.${nudge} Your next response MUST contain a command with this syntax: !commandName. Never answer with only a tab or only words: do something now. Respond:`;
+
             let used_command = await this.agent.handleMessage('system', msg, -1);
             if (!used_command) {
                 no_command_count++;
                 if (no_command_count >= MAX_NO_COMMAND) {
-                    let out = `Agent did not use command in the last ${MAX_NO_COMMAND} auto-prompts. Stopping auto-prompting.`;
-                    this.agent.openChat(out);
-                    console.warn(out);
-                    this.state = STOPPED;
-                    break;
+                    // Juniper: don't give up and stand still. Suggest something to do.
+                    nudges++;
+                    no_command_count = 0;
+                    if (nudges > MAX_NUDGES) {
+                        let out = `Agent did not use command in the last ${MAX_NO_COMMAND * (MAX_NUDGES + 1)} auto-prompts. Stopping auto-prompting for a little while.`;
+                        console.warn(out);
+                        this.state = STOPPED;
+                        this.stopReason = 'no-commands';
+                        this.stoppedAt = Date.now();
+                        this.nudge = null;
+                        break;
+                    }
+                    try { this.nudge = this.agent.juniperIdleIdea?.() || null; } catch { this.nudge = null; }
+                    console.warn(`[juniper] no command in ${MAX_NO_COMMAND} steps, nudging him: ${this.nudge || '(no idea)'}`);
                 }
+                await new Promise(r => setTimeout(r, 1000));
             }
             else {
                 no_command_count = 0;
+                nudges = 0;
+                this.nudge = null;
                 await new Promise(r => setTimeout(r, this.cooldown));
             }
         }
@@ -117,7 +137,9 @@ export class SelfPrompter {
         this.interrupt = false;
     }
 
-    async stop(stop_action=true) {
+    async stop(stop_action=true, reason='stop') {
+        this.stopReason = reason;
+        this.stoppedAt = Date.now();
         this.interrupt = true;
         if (stop_action)
             await this.agent.actions.stop();

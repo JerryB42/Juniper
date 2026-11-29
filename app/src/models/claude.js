@@ -13,13 +13,24 @@ const DEFAULT_MODEL = 'claude-haiku-5-5';
 // so the unchanging part is cached and read back fast and cheap each turn.
 export const NOW_MARKER = '[[NOW]]';
 
-export function splitSystem(text) {
+// What he sees around him sits between [[NOW]] and [[LIVE]]. It only changes
+// when he has walked a few blocks or every 20 seconds, so it is cached as well.
+export const LIVE_MARKER = '[[LIVE]]';
+
+export function splitSystem(text, { aroundLines = 0 } = {}) {
     if (typeof text !== 'string') return text;
     const i = text.indexOf(NOW_MARKER);
     if (i < 0) return text;
     const fixed = text.slice(0, i).trimEnd();
-    const now = text.slice(i + NOW_MARKER.length).trim();
+    let now = text.slice(i + NOW_MARKER.length).trim();
     const blocks = [{ type: 'text', text: fixed, cache_control: { type: 'ephemeral' } }];
+    const j = now.indexOf(LIVE_MARKER);
+    if (j >= 0) {
+        let around = now.slice(0, j).trim();
+        now = now.slice(j + LIVE_MARKER.length).trim();
+        if (aroundLines > 0) around = around.split('\n').slice(0, aroundLines + 1).join('\n');
+        if (around) blocks.push({ type: 'text', text: around, cache_control: { type: 'ephemeral' } });
+    }
     if (now) blocks.push({ type: 'text', text: now });
     return blocks;
 }
@@ -63,7 +74,7 @@ export class Claude {
         const body = {
             model: this.model_name,
             max_tokens: 4096,
-            system: splitSystem(systemMessage),
+            system: splitSystem(systemMessage, { aroundLines: String(purpose || this.purpose).startsWith('planning') ? 18 : 0 }),
             messages,
             cache_control: { type: 'ephemeral' },
             output_config: { effort: 'low' },

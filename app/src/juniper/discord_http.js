@@ -38,7 +38,7 @@ export class DiscordHttpLink extends EventEmitter {
                 }
                 const r = await this.fetch(`${this.base}/inbox?wait=25000`, { signal: AbortSignal.timeout(35_000) });
                 const { messages = [] } = await r.json();
-                for (const m of messages) this.emit('message', { type: 'kai', text: m.text });
+                for (const m of messages) this.emit('message', { type: 'kai', text: m.text, ...(m.file ? { file: m.file } : {}) });
                 failures = 0;
             } catch (err) {
                 failures++;

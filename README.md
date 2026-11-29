@@ -36,13 +36,19 @@ If AMP (the game panel) stops, the watchdog starts it again after 4 minutes with
 
 `juniper reset` moves Juniper's memories, chats, lessons, home and rules into `data/reset-backup-<date>/`, and the worlds and the helper plugin's protected areas into `old-worlds-<date>/` in the Minecraft folder. Keys, Discord, settings and the spending record stay. `--keep-rules` keeps the rules Kai taught him. Nothing is deleted.
 
+In game, ops can do the same with `/junie` (needs `juniper plugin` and a restart of the server in AMP once): `/junie status`, `version`, `logs`, `spend`, `report`, `lessons`, `diary`, `pause`, `resume`, `restart`, `start`, `stop`, `doctor`, `plugin`, `kai-name NAME`, `amp-watch on|off`, `practice [status|stop|3 --only fish]`, `update confirm`, `rollback confirm` and `reset confirm [keep-rules]` (the server stops, the reset runs, Kai gets a Discord message, then press Start in AMP). `/junie help` lists them. Each player's name in chat has its own color, the same one as their dot on the locator bar.
+
 On Discord, Kai can use `/status /where /diary /screenshot /spend /lessons /pause /resume /restart /update`. `/screenshot` (or just asking him for a picture, on Discord or in game) gets a picture of what he sees, sent to your Discord with a caption from him; up to 20 a day. `/lessons` lists the rules you taught him, and `/lessons remove: 2` takes rule 2 away.
 
 ## Schematics
 
 Put `.schem` (WorldEdit), `.litematic` (Litematica) or `.nbt` (structure block) files in `/srv/juniper/data/schematics/`. In game he can list them with `!schematics` and build one with `!buildSchematic("name")`, block for block, the same careful way as his own blueprints. Up to 64 x 64 x 64 and 6,000 blocks by default. The files are only read as data; nothing in them is ever run.
 
-He can also fetch them himself: `!findSchematicsOnline("what")` searches planetminecraft.com and minecraft-schematics.com only, and `!downloadSchematic("address")` downloads one file from those sites over https (every redirect must stay on them), only `.schem`, `.litematic` or `.nbt`, at most 2 MB, 5 a day. Each file is read as block data straight away and thrown away if it isn't a build he can use. Turn it off with `"schematicDownloads": { "enabled": false }` in `data/config.json`.
+He can also fetch them himself: `!findSchematicsOnline("what")` searches planetminecraft.com and minecraft-schematics.com only, and `!downloadSchematic("address")` downloads one file from those sites over https (every redirect must stay on them), only `.schem`, `.litematic` or `.nbt`, at most 2 MB, 5 a day. Each file is read as block data straight away and thrown away if it isn't a build he can use. Turn it off with `"schematicDownloads": { "enabled": false }` in `data/config.json`. When a download fails, the real cause is in `juniper logs` as a `[schematics]` line (and as `lastError` in `data/bots/Junie_Lantern/schematic_downloads.json`); planetminecraft.com often turns programs away.
+
+The easy way: attach the file to a Discord message to him. A `.schem`, `.litematic` or `.nbt` up to 2 MB, taken only from Discord's own file servers, is read as data, kept in `data/schematics/` if it is a build he can use, and he is told its name and size. Files you send don't count toward the 5 a day.
+
+When he decides to build, `!planBuild` has him pick a spot first (flat, near home, out of your protected areas), then something to build there: a schematic that fits, a blueprint he has, or a new design.
 
 ## Practice
 
@@ -58,6 +64,12 @@ juniper practice stop             stop after the drill he is on
 What happens: his own plans pause, the plugin saves his things, XP, health and spot, and loads the world `juniper_practice` (flat, peaceful, no mobs, always day). Each drill gets a fresh 41 x 41 patch far out at x 5000 and up, with only the items it needs. At the end he gets his things and his spot back, the world is unloaded and his plans carry on. If the server stops or crashes mid-run, he gets them back the next time he joins; an op can also force it with `/junie practice end`.
 
 Drills: pillar, oldPillar, bridge, walkAround, mineStone, chopTree, placeTorch, walkOut, craft, smelt, farm, pen, breed, tame, fish, enchant, anvil, brew, portal (builds and lights one, never goes in), tunnel (digs a lit tunnel through a stone hill and takes the ore). The report goes to `data/reports/practice-*.txt` (the last 10 are kept). The first eight also run without any server in `app/tests/practice/practice.mjs`.
+
+## How he sees, keeps busy and gets unstuck
+
+- **Looking around.** Each time he decides something, he gets a list of what is around him: the loaded world up to 48 blocks out, 32 down and 24 up, grouped into ores, wood, stone and ground, water and lava, useful blocks, and food and plants, with a count and the nearest one's place and direction. Plus what is right in front of him and what he stands on. It is looked at again when he walks 6 blocks or 20 seconds pass, and it is cached, so it costs very little (Haiku: well under a hundredth of a cent a decision). `!collectBlocks` takes the nearest kind like it when there is none of the one asked for (stone, then cobblestone or deepslate), and says why when it can't.
+- **Keeping busy.** His thinking loop no longer gives up after three steps without a command; it gives him an idea instead (eat, finish a half build, start one, mine, explore). Steps follow each other after half a second (`JUNIPER_STEP_GAP_MS`). If he stands still for 25 seconds with nothing going on, he goes back to his goal or picks his next thing. Not while paused, practising, asleep or talking.
+- **Unstuck.** While walking somewhere and not getting closer: after 4 s he jumps, after 8 s he digs the block in his way (never chests, beds, doors and the like, never in your protected areas or the ground at home, never while building) or puts a block under himself to climb out, after 12 s he looks for another way, and after 17 s he gives up on that trip and does something else.
 
 ## Mining and fighting
 

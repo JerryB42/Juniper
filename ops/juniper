@@ -15,6 +15,8 @@
 #   juniper kai-name NAME   tell Juniper your Minecraft name, so he knows game-chat Kai is Discord Kai
 #   juniper amp-watch on|off   start AMP (the game panel) again by itself if it stops (on by default)
 #   juniper reset [--keep-rules]  fresh start: Juniper forgets everything and the world is new (backs both up first)
+#   In game, ops can run most of these as /junie <command> (update, rollback and reset need "confirm"); /junie help lists them.
+#   Kai can send schematic files to Juniper by attaching them on Discord.
 set -euo pipefail
 
 BASE="${JUNIPER_BASE:-/srv/juniper}"
@@ -145,12 +147,15 @@ wait_healthy() {
     return 1
 }
 
+# Juniper waits for Minecraft before he starts, so a plain "systemctl restart" sits
+# silent for up to 10 minutes while Minecraft is stopped. --no-block returns at once.
 restart_all() {
     systemctl enable --quiet juniper juniper-discord juniper-watchdog.timer
     systemctl restart juniper-discord || true
-    systemctl restart juniper
+    systemctl restart --no-block juniper
     systemctl start juniper-watchdog.timer
 }
+mc_up() { listening "$(mc_port)"; }
 
 cmd_update() {
     need_root
@@ -176,6 +181,11 @@ cmd_update() {
     local since; since="$(date +%s)"
     switch_to "$dir"
     restart_all
+    if ! mc_up; then
+        echo "Updated to $(version_of "$CURRENT"). The Minecraft server is stopped, so he joins once you start it in AMP."
+        prune
+        return 0
+    fi
     say "Started $(version_of "$CURRENT"), waiting for him to join..."
     if wait_healthy "$since"; then
         echo "Updated to $(version_of "$CURRENT"). He's back in the world."
@@ -208,7 +218,8 @@ cmd_rollback() {
     install_units
     local since; since="$(date +%s)"
     restart_all
-    if wait_healthy "$since"; then echo "Back on $(version_of "$CURRENT")."; else echo "Back on $(version_of "$CURRENT"), but he has not joined yet. Check: juniper logs"; fi
+    if ! mc_up; then echo "Back on $(version_of "$CURRENT"). He joins once the Minecraft server is started."
+    elif wait_healthy "$since"; then echo "Back on $(version_of "$CURRENT")."; else echo "Back on $(version_of "$CURRENT"), but he has not joined yet. Check: juniper logs"; fi
 }
 
 # keep the current, the previous and the two newest other releases
@@ -281,7 +292,7 @@ cmd_discord_setup() {
     const k = rd(kf); k.DISCORD_BOT_TOKEN = tok; fs.writeFileSync(kf, JSON.stringify(k, null, 2), { mode: 0o600 });
     const c = rd(cf); c.discord = { ...(c.discord || {}), enabled: true, kaiUserId: uid }; fs.writeFileSync(cf, JSON.stringify(c, null, 2));
     ' "$DATA/keys.json" "$DATA/config.json" "$uid" "$tok"
-    systemctl restart juniper-discord juniper
+    systemctl restart juniper-discord; systemctl restart --no-block juniper
     echo "Saved. Discord restarts now; DM the bot in a minute to say hi."
 }
 
@@ -299,7 +310,7 @@ cmd_kai_name() {
     fs.writeFileSync(cf, JSON.stringify(c, null, 2));
     ' "$DATA/config.json" "$name"
     mkdir -p "$DATA/schematics"
-    systemctl restart juniper
+    systemctl restart --no-block juniper
     echo "Saved: $name is Kai. Juniper restarts now."
 }
 
@@ -332,6 +343,15 @@ cmd_plugin() {
     mkdir -p "$dir/plugins"
     install -m 644 "$jar" "$dir/plugins/JuniperHelper.jar"
     chown "$owner" "$dir/plugins" "$dir/plugins/JuniperHelper.jar" 2>/dev/null || true
+    # The key that lets /junie commands in game reach this server's juniper commands.
+    # Only root and the Minecraft server's user can read it.
+    if [ ! -s "$DATA/ingame.key" ]; then
+        ( umask 077; js 'console.log(require("crypto").randomBytes(24).toString("hex"))' > "$DATA/ingame.key" )
+    fi
+    chmod 600 "$DATA/ingame.key"
+    mkdir -p "$dir/plugins/JuniperHelper"
+    install -m 600 "$DATA/ingame.key" "$dir/plugins/JuniperHelper/ingame.key"
+    chown "$owner" "$dir/plugins/JuniperHelper" "$dir/plugins/JuniperHelper/ingame.key" 2>/dev/null || true
     echo "Put JuniperHelper.jar into $dir/plugins"
     echo "Now restart the server in AMP (Juniper's Home, Restart) so it loads."
     echo "Then, standing in your base in game: /junie protect base 32"
@@ -428,6 +448,20 @@ cmd_amp_watch() {
 }
 
 # Prints the AMP Minecraft server folder (the one with server.properties).
+# True while a Java process is still running from the server folder (Minecraft
+# stops listening before it has finished saving the world).
+# AMP runs Minecraft in a container (it sees the folder as /AMP/Minecraft), so the
+# folder is matched by device and inode, not by its name.
+mc_process_in() {
+    local want p
+    want="$(stat -L -c '%d:%i' "$1" 2>/dev/null)" || return 1
+    for p in /proc/[0-9]*; do
+        [ "$(stat -L -c '%d:%i' "$p/cwd" 2>/dev/null)" = "$want" ] || continue
+        tr '\0' ' ' < "$p/cmdline" 2>/dev/null | grep -q java && return 0
+    done
+    return 1
+}
+
 find_mc_server() {
     local amp="${JUNIPER_AMP_DIR:-/home/amp/.ampdata/instances}" servers=() f d
     if [ -n "${1:-}" ]; then
@@ -449,23 +483,26 @@ find_mc_server() {
 # folders, never deleted, and the Minecraft server must be stopped first.
 cmd_reset() {
     need_root
-    local keep_rules=0 server="" bot="${JUNIPER_BOT:-Junie_Lantern}"
+    local keep_rules=0 server="" bot="${JUNIPER_BOT:-Junie_Lantern}" dry=0 yes=0
     while [ $# -gt 0 ]; do
         case "$1" in
             --keep-rules) keep_rules=1 ;;
+            --dry-run) dry=1 ;;
+            --yes) yes=1 ;;   # only used by the in-game /junie reset confirm, after the server stopped
             --server) shift; server="${1:-}" ;;
             *) die "use: juniper reset [--keep-rules]" ;;
         esac
         shift
     done
     local dir; dir="$(find_mc_server "$server")" || exit 1
-    if listening "$(mc_port)"; then
+    if [ $dry = 0 ] && { listening "$(mc_port)" || mc_process_in "$dir"; }; then
         echo "The Minecraft server is still running, so the world can't be swapped yet."
         echo "In the game panel, open Juniper's Home and press Stop. Once it says stopped, run: juniper reset"
         exit 1
     fi
     local level seed
-    level="$(sed -n 's/^level-name=//p' "$dir/server.properties" | tr -d '\r' | head -1)"; level="${level:-world}"
+    level="$(sed -n 's/^level-name=//p' "$dir/server.properties" | tr -d '\r' | head -1)"
+    local blank_level=0; [ -n "$level" ] || { blank_level=1; level=world; }
     seed="$(sed -n 's/^level-seed=//p' "$dir/server.properties" | tr -d '\r' | head -1)"
     echo "This gives Juniper and the world a fresh start:"
     if [ $keep_rules = 1 ]; then
@@ -477,10 +514,15 @@ cmd_reset() {
     echo "  - Your protected areas in the helper plugin are cleared."
     echo "  - Kept: his keys, Discord, settings, the spending record, your whitelist and ops."
     echo "Nothing is deleted. It all goes into backup folders you can bring back."
+    [ $blank_level = 0 ] || echo "Note: Level Name is empty in AMP's settings, so Minecraft can't start. Set Level Name back to: world"
     [ -z "$seed" ] || echo "Note: server.properties has a fixed seed ($seed), so the new world will have the same land. Clear level-seed in AMP first for new land."
-    local ans=""; read -r -p "Type RESET to go on: " ans || true
-    ans="$(printf '%s' "$ans" | tr -cd 'A-Za-z')"    # the web terminal adds stray characters on paste
-    if [ "$ans" != RESET ]; then echo "Nothing changed."; exit 1; fi
+    [ $dry = 1 ] && return 0
+    if [ $yes = 0 ]; then
+        local ans=""; read -r -p "Type RESET to go on: " ans || true
+        ans="$(printf '%s' "$ans" | tr -cd 'A-Za-z')"    # the web terminal adds stray characters on paste
+        if [ "$ans" != RESET ]; then echo "Nothing changed."; exit 1; fi
+    fi
+    echo "Working on it, this takes a few seconds..."
 
     local stamp; stamp="$(date +%Y%m%d-%H%M%S)"
     local bk="$DATA/reset-backup-$stamp" wbk="$dir/old-worlds-$stamp" f name w moved=0
@@ -491,7 +533,7 @@ cmd_reset() {
         [ -e "$f" ] || continue
         name="$(basename "$f")"
         case "$name" in
-            keys.json|config.json|settings.json|spend.json|last-update.json|profile*.json|schematics|reports|reset-backup-*|watchdog.log|amp-restarts.log|amp-autorestart.off|.amp-*) continue ;;
+            keys.json|ingame.key|config.json|settings.json|spend.json|last-update.json|profile*.json|schematics|reports|reset-backup-*|watchdog.log|amp-restarts.log|amp-autorestart.off|.amp-*) continue ;;
         esac
         mv "$f" "$bk/"
     done
@@ -509,10 +551,15 @@ cmd_reset() {
         done
     fi
     chown -R "$(stat -c '%U:%G' "$dir/server.properties")" "$wbk" 2>/dev/null || true
-    systemctl start juniper 2>/dev/null || true
+    systemctl start --no-block juniper 2>/dev/null || true   # don't wait here for Minecraft
     echo
     echo "Done. Juniper starts fresh, and $moved world folder(s) were put aside."
+    level="$(sed -n 's/^level-name=//p' "$dir/server.properties" | tr -d '\r' | head -1)"
+    if [ -z "$level" ]; then
+        echo "Before you press Start: Level Name is empty in AMP's settings (Juniper's Home, Configuration, Server and Ports or World), and Minecraft crashes without it. Set it to: world"
+    fi
     echo "Now press Start on Juniper's Home in the game panel. Minecraft makes a new world in a minute or two."
+    echo "If you want new land, clear Level Seed in AMP's settings first (only that box, not Level Name)."
     echo "Then, standing where you want your base: /junie protect base 32"
     echo "Backups, if you ever want them back: $bk and $wbk"
 }
@@ -522,9 +569,9 @@ case "${1:-status}" in
     logs) shift; cmd_logs "$@" ;;
     update) shift; cmd_update "$@" ;;
     rollback) cmd_rollback ;;
-    restart) need_root; systemctl restart juniper; echo "Restarting Juniper." ;;
+    restart) need_root; systemctl restart --no-block juniper; echo "Restarting Juniper.$(mc_up || echo ' He joins once the Minecraft server is started.')" ;;
     stop) need_root; systemctl stop juniper; echo "Juniper stopped. Start him again with: juniper start" ;;
-    start) need_root; systemctl start juniper; echo "Starting Juniper." ;;
+    start) need_root; systemctl start --no-block juniper; echo "Starting Juniper.$(mc_up || echo ' He joins once the Minecraft server is started.')" ;;
     pause) set_paused 1; echo "Paused. He stops his own plans but still talks. Undo with: juniper resume" ;;
     resume) set_paused 0; echo "Resumed." ;;
     spend) cmd_spend ;;

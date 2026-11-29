@@ -379,7 +379,7 @@ export const actionsList = [
         name: '!endGoal',
         description: 'Call when you have accomplished your goal. It will stop self-prompting and the current action. ',
         perform: async function (agent) {
-            agent.self_prompter.stop();
+            agent.self_prompter.stop(true, 'goal-done');
             return 'Self-prompting stopped.';
         }
     },

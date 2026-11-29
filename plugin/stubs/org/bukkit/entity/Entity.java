@@ -6,4 +6,5 @@ public interface Entity {
     void remove();
     void setFallDistance(float distance);
     void setFireTicks(int ticks);
+    java.util.UUID getUniqueId();
 }

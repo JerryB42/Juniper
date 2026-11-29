@@ -87,12 +87,12 @@ export class DiscordBridge {
             if (done) { this.pending.delete(msg.id); done(msg.ok ? true : 'Discord would not send that message right now.'); }
             if (!msg.ok) console.warn('[juniper] Discord send failed:', msg.error);
         } else if (msg.type === 'kai') {
-            this.onKai(String(msg.text || '').trim());
+            this.onKai(String(msg.text || '').trim(), msg.file || null);
         }
     }
 
-    onKai(text) {
-        if (!text) return;
+    onKai(text, file = null) {
+        if (!text && !file) return;
         // One Discord message at a time, in order. The next one starts as soon as
         // Juniper has answered this one, so a long action never blocks Kai.
         this.queue = this.queue.then(() => new Promise(resolve => {
@@ -100,7 +100,7 @@ export class DiscordBridge {
             const release = () => { if (!released) { released = true; resolve(); } };
             console.log('[juniper] Discord from Kai:', text);
             Promise.resolve()
-                .then(() => this.onKaiMessage(text, release))
+                .then(() => this.onKaiMessage(text, release, file))
                 .catch(err => console.error('[juniper] could not handle Discord message:', err))
                 .finally(release);
         }));

@@ -50,6 +50,11 @@ import { homeLifeCommands, HOME_LIFE_HINT, DEFAULTS as HOME_LIFE_DEFAULTS } from
 import { redstoneCommands, REDSTONE_HINT, DEFAULTS as REDSTONE_DEFAULTS } from './redstone_travel.js';
 import { lateCommands, LATE_HINT, DEFAULTS as LATE_DEFAULTS } from './late_game.js';
 import { startPracticeWatch } from '../practice.js';
+import { listSchematics as listSchematicsSync } from './schematic.js';
+import { Senses, frontText, collectWrapper } from './senses.js';
+import { KeepBusy, idleIdea } from './keep_busy.js';
+import { StuckWatch, GAVE_UP } from './stuck_watch.js';
+import { planBuildCommand, placeHereAllowed, codeIsABuilding, NO_LOOSE_BLOCKS, keptSpot } from './build_plan.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -99,6 +104,9 @@ const DEFAULT_CONFIG = {
     map: { ...MAP_DEFAULTS },
     ladder: { enabled: true, checkSeconds: 30 },
     failures: { enabled: true },
+    senses: { enabled: true },   // the wide look around in every decision
+    keepBusy: { enabled: true, idleSeconds: 25 },
+    stuck: { enabled: true },
     rules: { ...RULE_DEFAULTS },
     scaffold: { ...SCAFFOLD_DEFAULTS },
     signs: { ...SIGN_DEFAULTS },
@@ -120,7 +128,9 @@ const DEFAULT_CONFIG = {
     // `juniper practice`: drills in the helper plugin's practice world, only when Kai starts one
     practice: { enabled: true },
     // !stay never lasts forever: he goes back to his own life after a while
-    stay: { maxMinutes: 10, kaiMaxMinutes: 30 }
+    stay: { maxMinutes: 10, kaiMaxMinutes: 30 },
+    // !followPlayer never lasts forever either, and stops when the player is out of sight
+    follow: { maxMinutes: 10, kaiMaxMinutes: 30, lostSeconds: 10 }
 };
 
 export function loadConfig(file = dataPath('config.json')) {
@@ -139,6 +149,7 @@ export function loadConfig(file = dataPath('config.json')) {
 
 const imp = (root, rel) => import(pathToFileURL(path.join(root, rel)).href);
 let juniperModesRef = null; // Mindcraft's modes (for watching the unstuck mode)
+const sensesOf = agent => (agent.juniperSenses?.bot === agent.bot ? agent.juniperSenses : (agent.juniperSenses = new Senses(agent.bot)));
 
 export async function installJuniperAddons(root, overrides = {}) {
     const cfg = overrides.config || loadConfig();
@@ -220,7 +231,15 @@ export async function installJuniperAddons(root, overrides = {}) {
     Prompter.prototype.replaceStrings = async function (prompt, ...rest) {
         const isConvo = prompt === this.profile.conversing;
         const isCoding = prompt === this.profile.coding;
-        let out = await origReplace.call(this, prompt, ...rest);
+        // A fresh look around (reused until he walks 6 blocks or 20 s pass).
+        const senses = isConvo && cfg.senses?.enabled !== false && this.agent?.bot?.entity ? sensesOf(this.agent) : null;
+        if (senses) { try { await senses.refresh(); } catch { } }
+        if (this.agent) this.agent.__juniperInPrompt = true;
+        let out;
+        try { out = await origReplace.call(this, prompt, ...rest); }
+        finally { if (this.agent) this.agent.__juniperInPrompt = false; }
+        if (senses?.text && typeof out === 'string' && out.includes('[[NOW]]') && !out.includes('[[LIVE]]'))
+            out = out.replace('[[NOW]]', '[[NOW]]\n' + senses.text.replaceAll('$', '') + '\n[[LIVE]]');
         if (isCoding && typeof out === 'string' && state.skillLib) {
             try {
                 const lib = state.skillLib.promptFor(this.agent?.juniperCodeTask || '');
@@ -338,9 +357,72 @@ export async function installJuniperAddons(root, overrides = {}) {
                     });
                     return dl;
                 };
+                state.getDownloader = getDownloader;
                 const { downloadCommands } = await import('./schematic_download.js');
                 for (const c of downloadCommands(getDownloader)) commands.__juniperAddCommand(c);
             }
+        }
+        // !planBuild: pick a spot first, then what to build on it.
+        {
+            const plan = planBuildCommand(state, {
+                getBuilder: agent => getBuilder(agent, state, cfg, root, getKey, overrides),
+                listSchematics: () => { try { return listSchematicsSync(cfg.schematics.folder || path.dirname(dataPath('schematics', 'x'))); } catch { return []; } },
+                goTo: async (bot, x, y, z, d) => { const sk = overrides.skills || await imp(root, 'src/agent/library/skills.js'); return sk.goToPosition(bot, x, y, z, d); },
+            });
+            state.schematicDownloads = cfg.schematics.enabled && cfg.schematicDownloads?.enabled !== false;
+            const perform = plan.perform;
+            plan.perform = async function (agent) {
+                let out = null;
+                const res = await agent.actions.runAction('action:planBuild', async () => { out = await perform(agent); }, { timeout: 5 });
+                if (res.interrupted && !res.timedout) return;
+                return out || res.message;
+            };
+            if (commands.__juniperAddCommand(plan) && Array.isArray(actionsList)) actionsList.push(plan);
+            state.planBuildCommand = true;
+        }
+        // He sees what is around him: !nearbyBlocks also says what is right in
+        // front of him, and asked as a command it shows the wide look around.
+        if (cfg.senses?.enabled !== false) {
+            const nb = commands.getCommand?.('!nearbyBlocks');
+            if (nb && !nb.perform.__juniper) {
+                const orig = nb.perform;
+                nb.perform = async function (agent, ...more) {
+                    const base = await orig.call(this, agent, ...more);
+                    const front = agent.bot?.entity ? frontText(agent.bot) : '';
+                    if (agent.__juniperInPrompt) return front ? `${base}\n${front}` : base;
+                    const senses = sensesOf(agent);
+                    try { await senses.refresh(true); } catch { }
+                    return [front, senses.text || base].filter(Boolean).join('\n');
+                };
+                nb.perform.__juniper = true;
+            }
+            const cb = commands.getCommand?.('!collectBlocks');
+            if (cb && !cb.perform.__juniper) {
+                cb.perform = collectWrapper(cb.perform, {
+                    findNearest: (bot, names, dist) => {
+                        const ids = names.map(n => bot.registry?.blocksByName?.[n]?.id).filter(i => i != null);
+                        if (!ids.length) return null;
+                        return bot.findBlock({ matching: ids, maxDistance: dist });
+                    },
+                    homeProtects: (agent, name) => {
+                        const zone = agent.juniperHome, bot = agent.bot;
+                        const bid = bot?.registry?.blocksByName?.[name]?.id;
+                        if (!zone?.home || bid == null) return false;
+                        try { return bot.findBlocks({ matching: [bid], maxDistance: 24, count: 40 }).some(p => zone.protects(bot.blockAt(p))); } catch { return false; }
+                    },
+                    senses: agent => sensesOf(agent),
+                });
+            }
+        }
+        // !placeHere: single useful blocks only, never loose building blocks.
+        const placeCmd = commands.getCommand?.('!placeHere');
+        if (placeCmd && !placeCmd.perform.__juniper) {
+            const orig = placeCmd.perform;
+            placeCmd.perform = async function (agent, type, ...more) {
+                if (!placeHereAllowed(type) && !agent.juniperBuilding && !agent.juniperPracticing) return NO_LOOSE_BLOCKS;
+                return orig.call(this, agent, type, ...more);
+            };
+            placeCmd.perform.__juniper = true;
         }
         // Point his freehand coding toward the blueprint builder for buildings.
         // !stay: capped (10 min, or 30 when Kai asked), and he still saves himself from lava, drowning or a fall.
@@ -367,10 +449,60 @@ export async function installJuniperAddons(root, overrides = {}) {
             stayCmd.perform.__juniper = true;
             stayCmd.description = `Stay where you are for a while (at most ${cfg.stay.maxMinutes} minutes, or ${cfg.stay.kaiMaxMinutes} when Kai asks you to wait). Afterwards you go back to your own plans.`;
         }
+        // !followPlayer: Mindcraft's follow is endless and comes back after every
+        // interruption. When the player was out of sight it ended at once, went
+        // idle and started again every second, forever (the "follow me loop").
+        // Now it is capped like !stay, and it stops for good, with no comeback,
+        // when the time is up or the player has been out of sight for a while.
+        const followCmd = commands.getCommand?.('!followPlayer');
+        if (followCmd && !followCmd.perform.__juniper) {
+            const skillsP = overrides.skills ? Promise.resolve(overrides.skills) : imp(root, 'src/agent/library/skills.js');
+            followCmd.perform = async function (agent, name, dist) {
+                const bot = agent.bot;
+                const fc = { ...DEFAULT_CONFIG.follow, ...(cfg.follow || {}) };
+                const who = String(name || '').trim();
+                const seen = () => bot.players?.[who]?.entity;
+                if (!seen()) {
+                    agent.actions.cancelResume?.();
+                    return `You can't see ${who || 'them'} from here, so you aren't following. Use !goToPlayer to go find them, or carry on with your own plans.`;
+                }
+                const heard = state.people?.lastHeard;
+                const kai = heard && heard.person === 'Kai' && Date.now() - heard.at < 3 * 60_000;
+                const minutes = kai ? fc.kaiMaxMinutes : fc.maxMinutes;
+                const until = Date.now() + minutes * 60_000;
+                const d = Number.isFinite(Number(dist)) && Number(dist) > 0 ? Number(dist) : 3;
+                const sk = await skillsP;
+                let ended = null;
+                const once = async () => {
+                    if (ended) return;
+                    if (Date.now() >= until) ended = 'time';
+                    else if (!seen()) ended = 'lost';
+                    if (ended) { agent.actions.cancelResume?.(); return; }
+                    let lostAt = null;
+                    const check = setInterval(() => {
+                        if (Date.now() >= until) ended = 'time';
+                        else if (!seen()) { lostAt ??= Date.now(); if (Date.now() - lostAt >= fc.lostSeconds * 1000) ended = 'lost'; }
+                        else lostAt = null;
+                        if (ended) { agent.actions.cancelResume?.(); agent.requestInterrupt?.() ?? (bot.interrupt_code = true); }
+                    }, 1000);
+                    try { await sk.followPlayer(bot, who, d); } finally { clearInterval(check); }
+                    if (ended) { agent.actions.cancelResume?.(); console.log(`[juniper] stopped following ${who} (${ended === 'time' ? `${minutes} minutes are up` : 'out of sight'})`); }
+                };
+                const r = await agent.actions.runAction('action:followPlayer', once, { timeout: -1, resume: true });
+                if (ended === 'time') return `You followed ${who} for ${minutes} minutes and stopped. Go back to your own plans, unless ${who} asks again.`;
+                if (ended === 'lost') return `${who} went out of sight, so you stopped following. Use !goToPlayer if you want to find them.`;
+                if (r?.interrupted && !r?.timedout) return;
+                return r?.message;
+            };
+            followCmd.perform.__juniper = true;
+            followCmd.description = `Follow a player for a while (at most ${cfg.follow?.maxMinutes ?? 10} minutes, or ${cfg.follow?.kaiMaxMinutes ?? 30} when Kai asks). You stop by yourself when the time is up or they go out of sight.`;
+        }
         const newAction = commands.getCommand?.('!newAction');
         if (newAction && !newAction.perform.__juniper) {
             const origPerform = newAction.perform;
             newAction.perform = async function (agent, prompt, ...more) {
+                if (codeIsABuilding(prompt) && !agent.juniperPracticing)
+                    return 'You don\'t write code to make buildings. ' + NO_LOOSE_BLOCKS;
                 agent.juniperCodeTask = String(prompt || '');
                 return origPerform.call(this, agent, prompt, ...more);
             };
@@ -576,6 +708,47 @@ async function startAddons(agent, state, cfg, root, getKey, addedCommand, overri
         state.sleeper.start();
     }
 
+    // Keep him going: ideas when a step had no command, and a restart when he
+    // has stood around with nothing going on.
+    if (cfg.keepBusy?.enabled !== false) {
+        const bot = agent.bot;
+        agent.juniperIdleIdea = () => {
+            let halfBuilt = false;
+            try { halfBuilt = !!state.builder && Object.values(state.builder.store.builds()).some(r => r.status === 'building'); } catch { }
+            return idleIdea({ bot, halfBuilt, hungry: (bot.food ?? 20) < 8, night: !!state.sleeper?.isNight?.() });
+        };
+        const keep = new KeepBusy(agent, {
+            idleSeconds: cfg.keepBusy?.idleSeconds || 25,
+            blocked: () => {
+                if (agent.juniperPaused || agent.juniperPracticing || agent.shut_up) return true;
+                const sl = state.sleeper;
+                if (sl && (sl.busy || sl.night?.slept)) return true;
+                const heard = state.people?.lastHeard;
+                return !!heard && Date.now() - heard.at < 20_000;   // someone is talking with him
+            },
+        });
+        state.keepBusy = keep;
+        setInterval(() => { try { keep.tick(); } catch (err) { console.warn('[juniper] keep busy:', err.message); } }, 5000).unref?.();
+    }
+    // Get him unstuck while he walks somewhere.
+    if (cfg.stuck?.enabled !== false) {
+        const bot = agent.bot;
+        const watch = new StuckWatch(bot, {
+            canDig: () => !agent.juniperBuilding,
+            paused: () => !!(agent.juniperPaused || agent.juniperPracticing),
+            onGiveUp: ({ target, seconds }) => {
+                try { bot.output = (bot.output || '') + GAVE_UP(target) + '\n'; } catch { }
+                try {
+                    const p = bot.entity.position;
+                    state.failures?.record({ kind: 'stuck', what: `you got stuck for ${seconds} seconds on the way to ${Math.round(target.x)} ${Math.round(target.z)} and gave up on it`,
+                        doing: agent.actions?.currentActionLabel?.replace(/^action:/, '') || '', where: { x: Math.round(p.x), y: Math.round(p.y), z: Math.round(p.z), dimension: String(bot.game?.dimension || 'overworld').replace(/^minecraft:/, '') } });
+                } catch { }
+            },
+        });
+        state.stuckWatch = watch;
+        setInterval(() => { watch.tick().catch(() => { }); }, 1000).unref?.();
+    }
+
     if (cfg.discord.enabled) {
         // Discord runs as its own service (juniper-discord); Juniper talks to it
         // over localhost. The bot token lives only with that service.
@@ -586,7 +759,7 @@ async function startAddons(agent, state, cfg, root, getKey, addedCommand, overri
             const { DiscordHttpLink } = await import('../discord_http.js');
             state.bridge = new DiscordBridge({ agent, cfg: cfg.discord, token: null,
                 workerFactory: overrides.discordWorkerFactory || (() => new DiscordHttpLink()),
-                onKaiMessage: (text, release) => handleKaiDM(agent, state, text, release) });
+                onKaiMessage: (text, release, file) => handleKaiDM(agent, state, text, release, file) });
             state.bridge.start();
             state.discordCommand = addedCommand;
         }
@@ -619,6 +792,7 @@ async function getBuilder(agent, state, cfg, root, getKey, overrides) {
         researcher: cfg.research.enabled ? new Researcher({ cfg: cfg.research, botDir,
             client: overrides.researchClient || overrides.anthropicClient || trackedClient('research') }) : null
     });
+    state.builder.spotHint = () => keptSpot(state, agent.bot);
     return state.builder;
 }
 
@@ -686,7 +860,8 @@ export function claimDiscordReply(state) {
 // One Discord message from Kai = one turn for Juniper. Mindcraft would
 // otherwise keep looping with Kai as the listener (max_commands -1), sending
 // every later update to Discord and blocking Kai's next message.
-async function handleKaiDM(agent, state, text, release) {
+async function handleKaiDM(agent, state, text, release, file = null) {
+    if (file) text = await takeSentSchematic(state, file, text, agent);
     const turn = { replied: false, release, actionsOnly: 0 };
     state.discordTurn = turn;
     try {
@@ -696,6 +871,26 @@ async function handleKaiDM(agent, state, text, release) {
         if (!turn.replied) console.log('[juniper] answered Kai on Discord without words, so nothing was sent there');
         release();
     }
+}
+
+// A schematic Kai attached on Discord: read it as data and keep it if it is a
+// build he can use. Juniper hears what happened in the same message.
+export async function takeSentSchematic(state, file, text = '', agent = state.agent) {
+    let line;
+    try {
+        const dl = state.getDownloader ? await state.getDownloader(agent) : null;
+        if (!dl) line = `(Kai sent you a schematic file, ${file.name}, but schematics are turned off, so you couldn't keep it.)`;
+        else {
+            const r = await dl.keepFile(Buffer.from(String(file.data || ''), 'base64'), String(file.name || 'schematic'), { from: 'Discord' });
+            if (r.error) line = `(Kai sent you a schematic file on Discord, but you couldn't use it: ${r.error})`;
+            else {
+                const sz = r.size?.w ? ` It is ${r.size.w} x ${r.size.l} and ${r.size.h} tall, ${r.blocks} blocks.` : '';
+                line = `(Kai sent you a schematic file on Discord and you saved it as ${r.file}.${sz} You can build it with !buildSchematic("${path.basename(r.file, path.extname(r.file))}") or pick it in !planBuild.)`;
+            }
+        }
+    } catch (err) { line = `(Kai sent you a schematic file on Discord, but you couldn't read it: ${err.message})`; }
+    console.log('[juniper]', line);
+    return /^\(Kai sent you a schematic file on Discord: /.test(text) || !text ? line : `${text}\n${line}`;
 }
 
 function buildPromptExtra(state, cfg) {
@@ -765,7 +960,9 @@ function buildPromptExtra(state, cfg) {
         if (cfg.screenshots.enabled) parts.push(SCREENSHOT_HINT);
     }
     if (state.blueprintCommands) {
-        parts.push('Building: for any real build, use !buildBlueprint("what you want") instead of writing code with !newAction. It plans the build properly first (looking at real builds for ideas when it can), then places every block from the plan and fixes mistakes, so it comes out the way you imagined. You choose what to build. If it says you need materials, gather them and use the same name again. Use !blueprints to see your saved designs.');
+        parts.push('Building is what you love most, and you do it like a real builder, never by putting loose blocks down here and there. ' +
+            (state.planBuildCommand ? 'When you feel like building: 1) use !planBuild, which finds a good flat, open spot near your home and shows what you could build there; 2) pick one thing: a schematic, one of your designs, or a new design in your style; 3) gather what it says you need; 4) build it with !buildSchematic or !buildBlueprint, using the same name again until it is finished. ' : 'For any real build, use !buildBlueprint("what you want"). ') +
+            'Finish a half-built build before you start a new one. !buildBlueprint plans the build properly first, then places every block from the plan and fixes mistakes. Never build with !placeHere or !newAction: by hand you only place single useful blocks (a torch, chest, crafting table, furnace, bed) and pillars you take down after. Use !blueprints to see your saved designs.');
     }
     if (state.schematicCommands && state.schematicsAvailable) {
         parts.push('Kai can put schematic files (ready-made builds) on the server for you. !schematics lists them, and !buildSchematic("name") builds one block for block.');

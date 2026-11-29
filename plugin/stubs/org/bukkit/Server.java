@@ -8,4 +8,6 @@ public interface Server {
     World createWorld(WorldCreator creator);
     boolean unloadWorld(World world, boolean save);
     org.bukkit.scheduler.BukkitScheduler getScheduler();
+    java.util.Collection<? extends org.bukkit.entity.Player> getOnlinePlayers();
+    void shutdown();
 }

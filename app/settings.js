@@ -14,7 +14,7 @@ const settings = {
     "profiles": ["./juniper.json"],
 
     "load_memory": true,
-    "init_message": "You just woke up in your world. If you have no life goal yet, choose one that fits you and set it with !goal. Otherwise carry on with your day.",
+    "init_message": "You just woke up in your world. If you have no life goal yet, choose one that fits you and set it with !goal. Otherwise carry on with your day. When nothing urgent needs you, your favourite thing is a real build: !planBuild picks a spot and shows what you could build there, then you gather what it needs and finish it.",
     "only_chat_with": [],
 
     "speak": false,

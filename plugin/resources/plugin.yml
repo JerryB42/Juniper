@@ -1,12 +1,12 @@
 name: JuniperHelper
-version: '0.2.1'
+version: '0.3.0'
 main: juniper.helper.JuniperHelper
 api-version: '1.21'
 description: Keeps Juniper (the bot) away from Kai's builds, tells him about advancements and who joins, and runs his practice world.
 commands:
   junie:
-    description: Protect areas from Juniper and list them
-    usage: /junie protect <name> [radius] | /junie unprotect <name> | /junie areas | /junie practice [end]
+    description: Juniper's server commands in game, and protected areas
+    usage: /junie help
     permission: juniperhelper.admin
 permissions:
   juniperhelper.admin:

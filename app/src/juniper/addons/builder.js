@@ -280,6 +280,7 @@ export class Builder {
     }
 
     inBox(p, box, pad = 0) {
+        if (!p || !box) return false;   // a block type with no place (findBlocks' quick check)
         return p.x >= box.x0 - pad && p.x <= box.x1 + pad && p.y >= box.y0 - pad && p.y <= box.y1 + pad && p.z >= box.z0 - pad && p.z <= box.z1 + pad;
     }
 
@@ -296,7 +297,9 @@ export class Builder {
     findSite(bp) {
         const bot = this.bot;
         const { x: W0, z: D0, y: H } = dims(bp);
-        const me = bot.entity.position.floored();
+        // the spot he picked with !planBuild, if any, so a build goes there even after he walked off to gather
+        const hint = this.spotHint?.();
+        const me = hint ? new this.Vec3(Math.floor(hint.x), Math.floor(hint.y), Math.floor(hint.z)) : bot.entity.position.floored();
         const R = this.cfg.siteSearchRadius;
         const others = Object.values(this.store.builds()).filter(r => r.origin && r.size && r.status !== 'planned');
         const span = R + Math.max(W0, D0) + 2;
