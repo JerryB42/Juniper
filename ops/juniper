@@ -13,6 +13,8 @@
 #   juniper plugin          put the Juniper Helper plugin into the Minecraft server (AMP)
 #   juniper practice [RUNS] [--only a,b]  he practises his skills in a small practice world in the server (status, stop)
 #   juniper kai-name NAME   tell Juniper your Minecraft name, so he knows game-chat Kai is Discord Kai
+#   juniper amp-watch on|off   start AMP (the game panel) again by itself if it stops (on by default)
+#   juniper reset [--keep-rules]  fresh start: Juniper forgets everything and the world is new (backs both up first)
 set -euo pipefail
 
 BASE="${JUNIPER_BASE:-/srv/juniper}"
@@ -30,19 +32,33 @@ die() { echo "juniper: $*" >&2; exit 1; }
 need_root() { [ "$(id -u)" = 0 ] || die "run this as root"; }
 js() { node -e "$1" "${@:2}"; }
 
+listening() { ss -ltn "( sport = :$1 )" 2>/dev/null | grep -q ":$1\b"; }
+mc_port() { js 'try{console.log(require(process.argv[1]).port||25565)}catch{console.log(25565)}' "$DATA/settings.json"; }
+# "up" or "OFFLINE" for the game panel (AMP), then the Minecraft server
+server_states() {
+    local panel=up mc=up
+    listening "${AMP_PANEL_PORT:-8080}" || panel=OFFLINE
+    listening "$(mc_port)" || mc=OFFLINE
+    echo "$panel $mc"
+}
+
 hb_line() {
     js '
     const fs = require("fs");
-    let h; try { h = JSON.parse(fs.readFileSync(process.argv[1], "utf8")) } catch { console.log("No heartbeat yet (he has not started)."); process.exit() }
+    const mcDown = process.argv[2] === "OFFLINE", panelDown = process.argv[3] === "OFFLINE";
+    const why = panelDown ? "AMP (the game panel) is offline, so the Minecraft server is too. The watchdog starts AMP again within a few minutes (juniper amp-watch)."
+        : "The Minecraft server is stopped in AMP. Press Start on Juniper\x27s Home in the game panel.";
+    let h; try { h = JSON.parse(fs.readFileSync(process.argv[1], "utf8")) } catch { console.log("No heartbeat yet (he has not started)."); if (mcDown) console.log(why); process.exit() }
     const age = Math.round((Date.now() - Date.parse(h.time)) / 1000);
+    if (age > 90 && mcDown) { console.log(`Waiting for the Minecraft server (he tries again every few minutes). ${why}`); process.exit() }
     if (age > 90) { console.log(`Program not running (last heartbeat ${Math.round(age/60)} min ago).`); process.exit() }
-    if (!h.connected) { console.log("Running, but not in the world (connecting or reconnecting)."); process.exit() }
+    if (!h.connected) { console.log(mcDown ? `Running, but not in the world. ${why}` : "Running, but not in the world (connecting or reconnecting)."); process.exit() }
     const p = h.position ? `${h.position.x} ${h.position.y} ${h.position.z}` : "?";
     console.log(`In the world at ${p}, health ${Math.round(h.health ?? 0)}/20, food ${h.food ?? "?"}/20${h.paused ? ", PAUSED" : ""}.`);
     if (h.action) console.log(`Doing: ${h.action.replace(/^action:/, "")}`);
     if (h.goal) console.log(`Goal: ${String(h.goal).slice(0, 160)}`);
     console.log(`Claude today: $${(h.spentTodayUsd ?? 0).toFixed(2)} of $${h.dailyBudgetUsd}`);
-    ' "$DATA/heartbeat.json"
+    ' "$DATA/heartbeat.json" "${1:-up}" "${2:-up}"
 }
 
 version_of() { cat "$1/VERSION" 2>/dev/null || basename "$(readlink -f "$1")"; }
@@ -50,7 +66,9 @@ version_of() { cat "$1/VERSION" 2>/dev/null || basename "$(readlink -f "$1")"; }
 cmd_status() {
     echo "Juniper $(version_of "$CURRENT")"
     echo "Program: $(systemctl is-active juniper 2>/dev/null || true)   Discord link: $(systemctl is-active juniper-discord 2>/dev/null || true)   Watchdog: $(systemctl is-active juniper-watchdog.timer 2>/dev/null || true)"
-    hb_line
+    local panel mc; read -r panel mc < <(server_states)
+    echo "Game panel (AMP): $panel   Minecraft server: $mc   AMP auto-start: $([ -f "$DATA/amp-autorestart.off" ] && echo off || echo on)"
+    hb_line "$mc" "$panel"
     awk '/MemAvailable/ {printf "Server memory free: %d MB\n", $2/1024}' /proc/meminfo
 }
 
@@ -395,6 +413,110 @@ practice_status() {
     ' "$DATA/practice_status.json"
 }
 
+cmd_amp_watch() {
+    case "${1:-status}" in
+        on) need_root; rm -f "$DATA/amp-autorestart.off" "$DATA/.amp-gave-up" "$DATA/.amp-watch-paused-until"
+            echo "On: if AMP (the game panel) stops, the watchdog starts it again within a few minutes and tells you on Discord." ;;
+        off) need_root; touch "$DATA/amp-autorestart.off"
+            echo "Off: the watchdog leaves AMP alone. Turn it back on with: juniper amp-watch on" ;;
+        status)
+            if [ -f "$DATA/amp-autorestart.off" ]; then echo "AMP auto-start is off."; else echo "AMP auto-start is on."; fi
+            if [ -f "$DATA/.amp-gave-up" ]; then echo "It gave up after 3 starts in 6 hours. juniper amp-watch on lets it try again."; fi
+            if [ -f "$DATA/amp-restarts.log" ]; then echo "Last starts:"; tail -5 "$DATA/amp-restarts.log" | awk '{print "  " $2}'; fi ;;
+        *) die "use: juniper amp-watch on|off|status" ;;
+    esac
+}
+
+# Prints the AMP Minecraft server folder (the one with server.properties).
+find_mc_server() {
+    local amp="${JUNIPER_AMP_DIR:-/home/amp/.ampdata/instances}" servers=() f d
+    if [ -n "${1:-}" ]; then
+        if [ -f "$1/server.properties" ]; then echo "$1"; return; fi
+        if [ -f "$amp/$1/Minecraft/server.properties" ]; then echo "$amp/$1/Minecraft"; return; fi
+        die "no Minecraft server found at '$1'"
+    fi
+    while IFS= read -r f; do servers+=("$(dirname "$f")"); done < <(find "$amp" -maxdepth 3 -path '*/Minecraft/server.properties' 2>/dev/null | sort)
+    [ ${#servers[@]} -gt 0 ] || die "couldn't find the AMP Minecraft server under $amp"
+    if [ ${#servers[@]} -gt 1 ]; then
+        echo "I found more than one Minecraft server. Run this again with the one you mean:" >&2
+        for d in "${servers[@]}"; do echo "  juniper reset --server \"$(basename "$(dirname "$d")")\"" >&2; done
+        exit 1
+    fi
+    echo "${servers[0]}"
+}
+
+# A fresh start for Juniper and the world. Everything is moved into backup
+# folders, never deleted, and the Minecraft server must be stopped first.
+cmd_reset() {
+    need_root
+    local keep_rules=0 server="" bot="${JUNIPER_BOT:-Junie_Lantern}"
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --keep-rules) keep_rules=1 ;;
+            --server) shift; server="${1:-}" ;;
+            *) die "use: juniper reset [--keep-rules]" ;;
+        esac
+        shift
+    done
+    local dir; dir="$(find_mc_server "$server")" || exit 1
+    if listening "$(mc_port)"; then
+        echo "The Minecraft server is still running, so the world can't be swapped yet."
+        echo "In the game panel, open Juniper's Home and press Stop. Once it says stopped, run: juniper reset"
+        exit 1
+    fi
+    local level seed
+    level="$(sed -n 's/^level-name=//p' "$dir/server.properties" | tr -d '\r' | head -1)"; level="${level:-world}"
+    seed="$(sed -n 's/^level-seed=//p' "$dir/server.properties" | tr -d '\r' | head -1)"
+    echo "This gives Juniper and the world a fresh start:"
+    if [ $keep_rules = 1 ]; then
+        echo "  - Juniper forgets everything: memories, chats, lessons, his home, chests, mines, blueprints and diary. Your rules for him are kept."
+    else
+        echo "  - Juniper forgets everything: memories, chats, lessons, his home, chests, mines, blueprints, diary and the rules you taught him."
+    fi
+    echo "  - The worlds ($level, ${level}_nether, ${level}_the_end and the practice world) are put aside, so Minecraft makes a new one."
+    echo "  - Your protected areas in the helper plugin are cleared."
+    echo "  - Kept: his keys, Discord, settings, the spending record, your whitelist and ops."
+    echo "Nothing is deleted. It all goes into backup folders you can bring back."
+    [ -z "$seed" ] || echo "Note: server.properties has a fixed seed ($seed), so the new world will have the same land. Clear level-seed in AMP first for new land."
+    local ans=""; read -r -p "Type RESET to go on: " ans || true
+    ans="$(printf '%s' "$ans" | tr -cd 'A-Za-z')"    # the web terminal adds stray characters on paste
+    if [ "$ans" != RESET ]; then echo "Nothing changed."; exit 1; fi
+
+    local stamp; stamp="$(date +%Y%m%d-%H%M%S)"
+    local bk="$DATA/reset-backup-$stamp" wbk="$dir/old-worlds-$stamp" f name w moved=0
+    echo "$(( $(date +%s) + 3600 ))" > "$DATA/.amp-watch-paused-until"   # the watchdog leaves AMP alone for an hour
+    systemctl stop juniper 2>/dev/null || true
+    mkdir -p "$bk"
+    for f in "$DATA"/* "$DATA"/.[!.]*; do
+        [ -e "$f" ] || continue
+        name="$(basename "$f")"
+        case "$name" in
+            keys.json|config.json|settings.json|spend.json|last-update.json|profile*.json|schematics|reports|reset-backup-*|watchdog.log|amp-restarts.log|amp-autorestart.off|.amp-*) continue ;;
+        esac
+        mv "$f" "$bk/"
+    done
+    if [ $keep_rules = 1 ] && [ -f "$bk/bots/$bot/kai_rules.json" ]; then
+        mkdir -p "$DATA/bots/$bot"; cp "$bk/bots/$bot/kai_rules.json" "$DATA/bots/$bot/"
+    fi
+    mkdir -p "$wbk"
+    for w in "$level" "${level}_nether" "${level}_the_end" juniper_practice; do
+        if [ -e "$dir/$w" ]; then mv "$dir/$w" "$wbk/"; moved=$((moved + 1)); fi
+    done
+    if [ -d "$dir/plugins/JuniperHelper" ]; then
+        mkdir -p "$wbk/JuniperHelper"
+        for f in areas.txt placed.txt practice_save.yml; do
+            if [ -e "$dir/plugins/JuniperHelper/$f" ]; then mv "$dir/plugins/JuniperHelper/$f" "$wbk/JuniperHelper/"; fi
+        done
+    fi
+    chown -R "$(stat -c '%U:%G' "$dir/server.properties")" "$wbk" 2>/dev/null || true
+    systemctl start juniper 2>/dev/null || true
+    echo
+    echo "Done. Juniper starts fresh, and $moved world folder(s) were put aside."
+    echo "Now press Start on Juniper's Home in the game panel. Minecraft makes a new world in a minute or two."
+    echo "Then, standing where you want your base: /junie protect base 32"
+    echo "Backups, if you ever want them back: $bk and $wbk"
+}
+
 case "${1:-status}" in
     status) cmd_status ;;
     logs) shift; cmd_logs "$@" ;;
@@ -412,7 +534,9 @@ case "${1:-status}" in
     plugin) shift; cmd_plugin "$@" ;;
     practice) shift; cmd_practice "$@" ;;
     kai-name) shift; cmd_kai_name "$@" ;;
+    amp-watch) shift; cmd_amp_watch "$@" ;;
+    reset) shift; cmd_reset "$@" ;;
     version) version_of "$CURRENT" ;;
-    help|-h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' ;;
+    help|-h|--help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//' ;;
     *) die "unknown command '$1' (try: juniper help)" ;;
 esac

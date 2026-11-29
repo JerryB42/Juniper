@@ -28,7 +28,13 @@ juniper discord-setup enter the Discord bot token and Kai's Discord user id
 juniper plugin        put the Juniper Helper plugin into the Minecraft server (then restart it in AMP)
 juniper practice      he practises his skills in a small practice world (see Practice below)
 juniper kai-name NAME tell him your Minecraft name, so game-chat Kai and Discord Kai are one person to him
+juniper amp-watch off stop the watchdog starting AMP again by itself (juniper amp-watch on to undo)
+juniper reset         fresh start for Juniper and the world (stop the server in AMP first)
 ```
+
+If AMP (the game panel) stops, the watchdog starts it again after 4 minutes with `su -l amp -c "ampinstmgr startall"` and tells Kai on Discord. It tries at most 3 times in 6 hours. If AMP is up but the Minecraft server is stopped, it never starts it (that's the panel's Stop button); it only tells Kai once.
+
+`juniper reset` moves Juniper's memories, chats, lessons, home and rules into `data/reset-backup-<date>/`, and the worlds and the helper plugin's protected areas into `old-worlds-<date>/` in the Minecraft folder. Keys, Discord, settings and the spending record stay. `--keep-rules` keeps the rules Kai taught him. Nothing is deleted.
 
 On Discord, Kai can use `/status /where /diary /screenshot /spend /lessons /pause /resume /restart /update`. `/screenshot` (or just asking him for a picture, on Discord or in game) gets a picture of what he sees, sent to your Discord with a caption from him; up to 20 a day. `/lessons` lists the rules you taught him, and `/lessons remove: 2` takes rule 2 away.
 

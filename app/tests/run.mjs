@@ -27,6 +27,7 @@ const suites = [
     ['juniper report', ['tests/report_units.mjs']],
     ['planning brain and budget', ['tests/planning_units.mjs']],
     ['practice world runs', ['tests/practice_units.mjs']],
+    ['AMP auto-start, juniper status and juniper reset', ['tests/ops_units.mjs']],
     ['Discord service', ['../discord/test.mjs']],
 ];
 if (process.argv.includes('--e2e')) suites.push(['join a fake server and chat', ['tests/e2e_spawn.mjs']]);

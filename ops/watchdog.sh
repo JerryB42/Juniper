@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
 # Juniper's watchdog, run every 2 minutes by juniper-watchdog.timer.
+# It starts AMP again if it has stopped (amp-watch.sh), then:
 # Restarts him when his program has hung (no heartbeat for 5 minutes), or when
 # the Minecraft server is up but he has been out of the world for 15 minutes.
 DATA="${JUNIPER_DATA:-/srv/juniper/data}"
 LOG="$DATA/watchdog.log"
 STATE="$DATA/.watchdog-offline-since"
 log() { echo "$(date -Is) $*" >> "$LOG"; logger -t juniper-watchdog "$*"; }
+
+# AMP (the game panel) first: start it again if it has stopped. Separate from Juniper.
+"$(dirname "$(readlink -f "$0")")/amp-watch.sh" || true
 
 systemctl is-active --quiet juniper || exit 0            # stopped on purpose, or systemd is restarting him
 started=$(systemctl show -p ActiveEnterTimestamp --value juniper)
